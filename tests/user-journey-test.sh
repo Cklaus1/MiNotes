@@ -4870,12 +4870,12 @@ R=$(ev "$G109.dataset.selected+'|'+(document.activeElement===$G109)" | tr -d '"'
 
 step "Arrow keys move between linked pages; Enter opens one"
 NB109=$(ev "(async()=>{$A109 const d=await api.getGraphData();return d.edges.filter(e=>e.source==='$N107'||e.target==='$N107').map(e=>e.source==='$N107'?e.target:e.source).join(',')})()" | tr -d '"')
-MOVED=""
-for k in ArrowRight ArrowLeft ArrowDown ArrowUp; do
-  press "$k"; sleep 0.3
-  S=$(ev "$G109.dataset.selected" | tr -d '"')
-  [[ "$S" != "$N107" && -n "$S" ]] && { MOVED="$S"; break; }
-done
+# The key that points at a linked page (stepTo prefers a neighbour within 75° of the
+# key, else ANY nearest node that way): pick it from the laid-out positions, so a
+# layout with no neighbour to the right can't send the first key to an unlinked page.
+k=$(ev "(()=>{const ns=$G109.__minotesGraph.nodes();const me=ns.find(n=>n.id==='$N107');const nb='$NB109'.split(',');let best='',score=-1;for(const n of ns){if(!nb.includes(n.id))continue;const dx=n.x-me.x,dy=n.y-me.y,len=Math.hypot(dx,dy)||1;for(const [key,ux,uy] of [['ArrowRight',1,0],['ArrowLeft',-1,0],['ArrowDown',0,1],['ArrowUp',0,-1]]){const c=(dx*ux+dy*uy)/len;if(c>score){score=c;best=key}}}return best})()" | tr -d '"')
+press "${k:-ArrowRight}"; sleep 0.3
+MOVED=$(ev "$G109.dataset.selected" | tr -d '"'); [[ "$MOVED" == "$N107" ]] && MOVED=""
 [[ -n "$MOVED" && "$NB109" == *"$MOVED"* ]] && pass "$k moved to a linked page" || fail "Arrow keys" "selected=$MOVED neighbours=$NB109"
 TT=$(ev "$G109.__minotesGraph.nodes().find(n=>n.id==='$MOVED')?.title||''" | tr -d '"')
 press "Enter"; sleep 1.5
