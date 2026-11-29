@@ -2,7 +2,9 @@
 # a tag) builds the Windows installers (NSIS setup.exe + .msi) and the Linux
 # packages (.AppImage, .deb, .rpm), plus the plain `minotes` CLI binary per OS, and
 # attaches them to a DRAFT GitHub Release. Nothing is published: the owner reviews
-# the draft and presses "Publish" by hand.
+# the draft and presses "Publish" by hand. The release is named after the tag; a tag
+# with a suffix (v0.1.0-beta.1) is marked pre-release. Keep the app version itself
+# plain (0.1.0 in tauri.conf.json): the MSI build refuses `-beta` versions.
 #
 # The installers are UNSIGNED. Until a code-signing certificate is added, Windows
 # SmartScreen shows "Windows protected your PC" (More info -> Run anyway) and the
@@ -135,9 +137,9 @@ jobs:
         with:
           projectPath: crates/minotes-app
           tagName: ${{ env.RELEASE_TAG }}
-          releaseName: "MiNotes v__VERSION__"
+          releaseName: "MiNotes ${{ env.RELEASE_TAG }}"
           releaseDraft: true
-          prerelease: false
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
           args: --bundles ${{ matrix.bundles }}${{ matrix.target && format(' --target {0}', matrix.target) || '' }}
           releaseBody: |
             ## Install
