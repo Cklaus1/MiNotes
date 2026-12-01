@@ -1454,6 +1454,15 @@ const handlers: Record<string, (args: any) => any> = {
   mirror_status: () => mockMirrorStatus(),
   mirror_rebuild: () => { mirrorWrittenAt = ts(); return mockMirrorStatus(); },
   mirror_open_folder: notInBrowser("mirror_open_folder"),
+  // A page's file in the markdown copy (notebooks.rs `page_file_path`): the
+  // mock writes every live page, at <mirror>/<title>.md.
+  page_file_path: ({ pageId }: { pageId: string }) => {
+    const nb = mockNotebooks.find(n => n.key === currentNotebook)!;
+    const p = pages.get(pageId);
+    const written = p && !trash.has(pageId);
+    return { available: true, path: written ? `${nb.mirror_dir}/${p.title}.md` : null };
+  },
+  reveal_page_file: notInBrowser("reveal_page_file"),
   // Platform + notebook .zip (mirrors src-tauri platform.rs / notebook_transfer.rs).
   get_platform_capabilities: () => ({
     platform: "browser", mobile: false, app_storage: false, choose_location: true, open_folder: true,
