@@ -5077,6 +5077,72 @@ R=$(ev "(async()=>{const ri=await import('/src/lib/remoteImages.ts');const s=n=>
 [[ "$R" =~ ^(loaded|loading|error)\|blocked\|ask\|true$ ]] && pass "far113 fetched, near113 still blocked ($R)" || fail "Remote image click" "$R"
 
 # ═══════════════════════════════════════════════
+journey "118. Mind map drag: drop on the node under the pointer, the branch follows, Ctrl+Z undoes only map changes"
+# The drop target is the node under the pointer (outlined while dragging); its
+# children travel with the dragged node; a drop on empty space changes nothing.
+# Ctrl+Z / Ctrl+Shift+Z in the map undo / redo only changes made in the map.
+# ═══════════════════════════════════════════════
+A118="const api=await import('/src/lib/api.ts');"
+P118="Drag118 $(date +%s)"
+api "closePanel()" >/dev/null; press "Escape"; sleep 0.3
+ev "(async()=>{$A118 const p=await api.createPage('$P118');const a=await api.createBlock(p.id,'Alpha118');await api.createBlock(p.id,'Bravo118');const c=await api.createBlock(p.id,'Charlie118');await api.createBlock(p.id,'Child118',c.id);await api.createBlock(p.id,'Delta118');return 1})()" >/dev/null
+api "navigateTo('$P118')" >/dev/null; sleep 2
+db118() { ev "(async()=>{$A118 const t=await api.getPageTree('$P118');const by=new Map(t.blocks.map(b=>[b.id,b]));return t.blocks.map(b=>b.content+'<'+(b.parent_id?by.get(b.parent_id).content:'-')).join('|')})()" | tr -d '"'; }
+node118() { echo "[...document.querySelectorAll('.react-flow__node')].find(e=>e.textContent.trim().startsWith('$1'))"; }
+pos118() { ev "(()=>{const n=$(node118 $1);if(!n)return '';const r=n.getBoundingClientRect();return Math.round(r.x)+','+Math.round(r.y)})()" | tr -d '"'; }
+toast118() { ev "[...document.querySelectorAll('.minotes-toast')].map(t=>t.textContent.trim()).filter(Boolean).pop()||''" | tr -d '"'; }
+# drag118 <from> <to label | dx,dy> <check>: mouse down on <from>, move in steps to the
+# centre of node <to> (or by dx,dy), run <check> mid-drag, release. Prints the check.
+drag118() { ev "(async()=>{const n=$(node118 $1);if(!n)return 'no-node';const r=n.getBoundingClientRect();const x0=r.x+r.width/2,y0=r.y+r.height/2;let x1,y1;const to='$2';if(/^-?[0-9]+,-?[0-9]+$/.test(to)){const [dx,dy]=to.split(',').map(Number);x1=x0+dx;y1=y0+dy}else{const t=$(node118 $2);const q=t.getBoundingClientRect();x1=q.x+q.width/2;y1=q.y+q.height/2}const o=(x,y,b)=>({bubbles:true,cancelable:true,view:window,clientX:x,clientY:y,button:0,buttons:b});const w=ms=>new Promise(f=>setTimeout(f,ms));n.dispatchEvent(new MouseEvent('mousedown',o(x0,y0,1)));for(let i=1;i<=10;i++){window.dispatchEvent(new MouseEvent('mousemove',o(x0+(x1-x0)*i/10,y0+(y1-y0)*i/10,1)));await w(30)}await w(150);const c=(()=>{$3})();window.dispatchEvent(new MouseEvent('mouseup',o(x1,y1,0)));return c})()" | tr -d '"'; }
+MID118="const t=document.querySelector('.mm-drop-target');return (t?t.textContent.trim():'none')"
+
+step "An outline change first (Tab indents Delta118 under Charlie118), then open the mind map"
+ev "(()=>{const i=window.__MINOTES__.getBlockTree().findIndex(b=>b.content==='Delta118');window.__MINOTES__.focusBlock(i);return i})()" >/dev/null; sleep 0.5
+ev "(()=>{const i=window.__MINOTES__.getBlockTree().findIndex(b=>b.content==='Delta118');window.__MINOTES__.pressKeyInBlock(i,'Tab',{focus:false});return 1})()" >/dev/null; sleep 1.5
+ev "document.activeElement?.blur()" >/dev/null; press "Escape"; sleep 0.5
+R=$(db118)
+[[ "$R" == "Alpha118<-|Bravo118<-|Charlie118<-|Child118<Charlie118|Delta118<Charlie118" ]] && pass "Indented in the outline" || fail "Outline indent" "$R"
+press "Control+m"; sleep 2.5
+for _ in $(seq 1 10); do [[ -n "$(pos118 Child118)" ]] && break; sleep 0.5; done
+
+step "Ctrl+Z in the map leaves the outline change alone"
+ev "document.activeElement?.blur()" >/dev/null; press "Control+z"; sleep 1.2
+R="$(db118)|$(toast118)"
+[[ "$R" == "Alpha118<-|Bravo118<-|Charlie118<-|Child118<Charlie118|Delta118<Charlie118|Nothing to undo in the mind map" ]] && pass "Nothing undone, and it says so" || fail "Ctrl+Z scoped to the map" "$R"
+
+step "Dragging Charlie118 onto Alpha118: Alpha118 is outlined, the branch follows, the drop nests it"
+C0=$(pos118 Charlie118); K0=$(pos118 Child118)
+R=$(drag118 Charlie118 Alpha118 "const t=document.querySelector('.mm-drop-target');const p=s=>{const r=[...document.querySelectorAll('.react-flow__node')].find(e=>e.textContent.trim().startsWith(s)).getBoundingClientRect();return [Math.round(r.x),Math.round(r.y)]};const c=p('Charlie118'),k=p('Child118');return (t?t.textContent.trim():'none')+'|'+(k[0]-c[0])+','+(k[1]-c[1])")
+IFS=, read -r cx cy <<<"$C0"; IFS=, read -r kx ky <<<"$K0"
+[[ "$R" == Alpha118*"|$((kx-cx)),$((ky-cy))" ]] && pass "Target outlined, child kept its place relative to the dragged node ($R)" || fail "Drag feedback" "$R (start offset $((kx-cx)),$((ky-cy)))"
+sleep 1.5
+R="$(db118)|$(toast118)"
+[[ "$R" == "Alpha118<-|Charlie118<Alpha118|Child118<Charlie118|Delta118<Charlie118|Bravo118<-|Moved to “Alpha118”Undo" ]] && pass "Charlie118 (with its branch) is under Alpha118; toast offers Undo" || fail "Drop nests" "$R"
+ss "118-mindmap-drop"
+
+step "A drop on empty space changes nothing and the branch snaps back with it"
+K1=$(pos118 Child118)
+R=$(drag118 Alpha118 "30,260" "const t=document.querySelector('.mm-drop-target');const k=[...document.querySelectorAll('.react-flow__node')].find(e=>e.textContent.trim().startsWith('Child118')).getBoundingClientRect();return (t?t.textContent.trim():'none')+'|'+Math.round(k.x)+','+Math.round(k.y)")
+sleep 1.5
+K2=$(pos118 Child118)
+[[ "$R" == "none|"* && "${R#none|}" != "$K1" && "$K2" == "$K1" && "$(db118)" == "Alpha118<-|Charlie118<Alpha118|Child118<Charlie118|Delta118<Charlie118|Bravo118<-" ]] && pass "No target; the grandchild moved during the drag and is back at $K2; outline unchanged" || fail "Drop on empty space" "$R / before $K1 after $K2 / $(db118)"
+
+step "Ctrl+Z / Ctrl+Shift+Z in the map undo and redo the move; then nothing left to undo"
+ev "document.activeElement?.blur()" >/dev/null
+press "Control+z"; sleep 1.5; R1=$(db118)
+press "Control+Shift+z"; sleep 1.5; R2=$(db118)
+press "Control+z"; sleep 1.5; R3=$(db118)
+press "Control+z"; sleep 1.2; R4="$(db118)|$(toast118)"
+BACK="Alpha118<-|Bravo118<-|Charlie118<-|Child118<Charlie118|Delta118<Charlie118"
+[[ "$R1" == "$BACK" && "$R2" == "Alpha118<-|Charlie118<Alpha118|Child118<Charlie118|Delta118<Charlie118|Bravo118<-" && "$R3" == "$BACK" && "$R4" == "$BACK|Nothing to undo in the mind map" ]] && pass "Undo → back, redo → moved, undo → back, then nothing" || fail "Map undo/redo" "$R1 / $R2 / $R3 / $R4"
+
+step "Outside the map, Ctrl+Z undoes the outline change again"
+press "Escape"; sleep 1; ev "document.activeElement?.blur()" >/dev/null
+press "Control+z"; sleep 1.5
+R=$(db118)
+[[ "$R" == "Alpha118<-|Bravo118<-|Charlie118<-|Child118<Charlie118|Delta118<-" ]] && pass "The indent is undone ($R)" || fail "Page undo after the map" "$R"
+
+# ═══════════════════════════════════════════════
 journey "114. Link previews: refresh, convert to a plain link, a wide image and the site icon (UX Wave 4)"
 # ═══════════════════════════════════════════════
 A114="const api=await import('/src/lib/api.ts');"

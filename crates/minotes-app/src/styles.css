@@ -4665,6 +4665,13 @@ body.theme-light { /* matches our light theme */ }
   overflow-wrap: anywhere;
 }
 
+/* Drag to rearrange: the node the dragged one would land under. */
+.react-flow__node.mm-drop-target .mm-node {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  background: var(--bg-tertiary);
+}
+
 .mm-node:hover {
   background: var(--bg-tertiary);
   transform: scale(1.02);
