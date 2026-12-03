@@ -693,6 +693,15 @@ body {
   background: rgba(137, 180, 250, 0.7);
 }
 
+/* An empty line is a gap between thoughts ("two returns = a space"): no bullet
+   until it is hovered or edited. Tree mode keeps its connector (same ::before). */
+.block.is-gap:not(:focus-within):not(:hover)::before {
+  opacity: 0;
+}
+.block-list.tree-mode .block.is-gap::before {
+  opacity: 1;
+}
+
 /* Active/focused block */
 .block:focus-within {
   background: rgba(137, 180, 250, 0.06);

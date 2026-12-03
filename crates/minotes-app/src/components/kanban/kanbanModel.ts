@@ -48,7 +48,8 @@ export function buildKanbanModel(blocks: Block[], pageTitle: string, stickyIds: 
   const byPosition = (a: Block, b: Block) => a.position - b.position;
   const childrenOf = new Map<string, Block[]>();
   for (const b of blocks) {
-    if (!b.parent_id || isDivider(b)) continue;
+    // An empty line is a gap in the outline, never a blank card.
+    if (!b.parent_id || isDivider(b) || b.content.trim() === "") continue;
     const list = childrenOf.get(b.parent_id);
     if (list) list.push(b); else childrenOf.set(b.parent_id, [b]);
   }

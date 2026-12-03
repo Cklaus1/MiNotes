@@ -5112,7 +5112,8 @@ R2=$(ev "!!document.querySelector('.link-preview-card')" | tr -d '"')
 # ═══════════════════════════════════════════════
 journey "115. Indent like a document: Tab / Shift+Tab, Enter on an empty line and Backspace at the start step out"
 # Option B (Evernote / Google Docs): Enter on an EMPTY nested line outdents it
-# (repeated Enter steps out to the top and stops there), Backspace at the very
+# (repeated Enter steps out to the top, where an empty line stays as a gap and
+# Enter starts a new line below it), Backspace at the very
 # start of a NESTED line outdents it (same as Shift+Tab); only at the top level
 # does Backspace at the start merge. One Ctrl+Z per step restores the depth.
 # ═══════════════════════════════════════════════
@@ -5141,18 +5142,27 @@ key115 2 Enter
 R2=$(ui115); F2=$(foc115)
 [[ "$R1" == "Plan115@0|Step one@1|@1" && "$R2" == "Plan115@0|Step one@1|@0" && "$F2" == "2" ]] && pass "Child line, then Enter on it: $R2 (caret stays, block 2)" || fail "Enter on an empty child" "before=$R1 after=$R2 focus=$F2"
 
-step "Enter on an empty top-level line does nothing (no stack of empty blocks)"
+step "Enter on an empty top-level line leaves it as a gap and starts a new line below"
+gap115() { ev "document.querySelector('[data-block-id=\"'+window.__MINOTES__.getBlockTree()[$1].id+'\"]')?.classList.contains('is-gap')" | tr -d '"'; }
 key115 2 Enter
-R=$(ui115); FC=$(foc115)
-[[ "$R" == "Plan115@0|Step one@1|@0" && "$FC" == "2" ]] && pass "Still 3 blocks, caret in the empty line" || fail "Enter on an empty root line" "$R focus=$FC"
+R=$(ui115); FC=$(foc115); G=$(gap115 2)
+[[ "$R" == "Plan115@0|Step one@1|@0|@0" && "$FC" == "3" && "$G" == "true" ]] && pass "Gap kept, caret on the new line below ($R)" || fail "Enter on an empty root line" "$R focus=$FC gap=$G"
+R=$(ev "(()=>{const el=document.querySelector('[data-block-id=\"'+window.__MINOTES__.getBlockTree()[2].id+'\"]');return getComputedStyle(el,'::before').opacity})()" | tr -d '"')
+[[ "$R" == "0" ]] && pass "The gap shows no bullet" || fail "Gap bullet hidden" "opacity=$R"
 
-step "Two levels deep: repeated Enter steps out one level at a time, then stops"
+step "Backspace at the start of the line below takes the gap away again"
+key115 3 Backspace
+R=$(ui115); FC=$(foc115)
+[[ "$R" == "Plan115@0|Step one@1|@0" && "$FC" == "2" ]] && pass "Back to 3 blocks, caret in the empty line" || fail "Backspace removes the gap" "$R focus=$FC"
+
+step "Two levels deep: repeated Enter steps out one level at a time, then leaves a gap"
 key115 2 Tab; key115 2 Tab
 R0=$(ui115)
 key115 2 Enter; R1=$(ui115)
 key115 2 Enter; R2=$(ui115)
 key115 2 Enter; R3=$(ui115)
-[[ "$R0" == "Plan115@0|Step one@1|@2" && "$R1" == "Plan115@0|Step one@1|@1" && "$R2" == "Plan115@0|Step one@1|@0" && "$R3" == "$R2" ]] && pass "depth 2 → 1 → 0 → stays 0" || fail "Repeated Enter" "$R0 / $R1 / $R2 / $R3"
+[[ "$R0" == "Plan115@0|Step one@1|@2" && "$R1" == "Plan115@0|Step one@1|@1" && "$R2" == "Plan115@0|Step one@1|@0" && "$R3" == "$R2|@0" ]] && pass "depth 2 → 1 → 0 → gap + new line" || fail "Repeated Enter" "$R0 / $R1 / $R2 / $R3"
+key115 3 Backspace
 sleep 1
 R=$(db115)
 [[ "$R" == "Plan115<-|Step one<Plan115|<-" ]] && pass "Stored outline: $R" || fail "Stored after Enter outdents" "$R"
