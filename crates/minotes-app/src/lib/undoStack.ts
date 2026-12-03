@@ -58,6 +58,11 @@ interface UndoAction {
    */
   edits?: { id: string; oldContent: string; newContent: string }[];
   propEdits?: { id: string; key: string; oldValue: string | null; newValue: string | null }[];
+  /**
+   * Where the change was made, when a view scopes Ctrl+Z to its own changes
+   * (`lib/undoScope.ts`): the mind map undoes / redoes only 'mindmap' entries.
+   */
+  origin?: 'mindmap';
   timestamp: number;
 }
 
@@ -76,6 +81,8 @@ class UndoStack {
   /** The action the next undo would take (not removed). */
   peekUndo(): UndoAction | undefined { return this.undoStack[this.undoStack.length - 1]; }
   canRedo(): boolean { return this.redoStack.length > 0; }
+  /** The action the next redo would take (not removed). */
+  peekRedo(): UndoAction | undefined { return this.redoStack[this.redoStack.length - 1]; }
 
   popUndo(): UndoAction | undefined {
     const action = this.undoStack.pop();
