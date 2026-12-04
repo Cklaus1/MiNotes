@@ -8,6 +8,7 @@ import { registerFlush } from "../lib/pendingEdits";
 import { isRemoteSrc } from "../lib/remoteImages";
 import { useAppTheme } from "../lib/theme";
 import { coveredAbove } from "../lib/layers";
+import { arrowHeadLength, arrowWidth, STROKE_SIZES, STROKE_WIDTHS, type StrokeSize } from "../lib/whiteboardStroke";
 import Icon from "./Icon";
 import {
   connectorEnds, dropDanglingAttachments, elementsInRect, normRect, reattachArrows, shapeAt, shapeRect,
@@ -88,6 +89,8 @@ interface Arrow {
   x2: number;
   y2: number;
   color: string;
+  /** Line width in px (toolbar Width); arrows saved before it existed have none (2 px). */
+  width?: number;
   /** Connector ends: the shapes the arrow is attached to (it follows them). */
   from?: { type: ShapeType; id: string } | null;
   to?: { type: ShapeType; id: string } | null;
@@ -221,6 +224,11 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
   // Arrow tool: the shape under the pointer (the end will attach to it).
   const arrowTargetRef = useRef<{ type: ShapeType; id: string } | null>(null);
   const [textSize, setTextSize] = useState<"S" | "M" | "L">("M");
+  // Pen / arrow width (toolbar Width). Read through a ref by the pointer handlers,
+  // whose callbacks would otherwise keep the width they were created with.
+  const [strokeSize, setStrokeSize] = useState<StrokeSize>("M");
+  const strokeWidthRef = useRef(STROKE_WIDTHS.M);
+  strokeWidthRef.current = STROKE_WIDTHS[strokeSize];
   const [textStyle, setTextStyle] = useState<"callout" | "plain" | "sticky">("callout");
   // Default ink: the text colour — light on a dark canvas, dark on a light one.
   const [drawColor, setDrawColor] = useState(DRAW_COLORS[0]);
@@ -493,7 +501,7 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
     const drawing = drawingRef.current;
     if (drawing.active && drawing.points.length >= 2) {
       ctx.strokeStyle = ink(drawColor);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = strokeWidthRef.current;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.beginPath();
@@ -547,13 +555,13 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
 
     // Draw arrows
     for (const arrow of arrowsRef.current) {
-      drawArrow(ctx, arrow.x1, arrow.y1, arrow.x2, arrow.y2, ink(arrow.color));
+      drawArrow(ctx, arrow.x1, arrow.y1, arrow.x2, arrow.y2, ink(arrow.color), arrowWidth(arrow));
     }
 
     // Draw in-progress arrow (and the shape its end will attach to)
     if (arrowDrawRef.current.active) {
       const a = arrowDrawRef.current;
-      drawArrow(ctx, a.x1, a.y1, a.x2, a.y2, ink(drawColor));
+      drawArrow(ctx, a.x1, a.y1, a.x2, a.y2, ink(drawColor), strokeWidthRef.current);
     }
     const target = arrowTargetRef.current ? shapeRect(boardShapes(), arrowTargetRef.current) : null;
     if (target) {
@@ -736,12 +744,12 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
   }, [drawColor, boardShapes]);
 
   // Text wrapping helper
-  function drawArrow(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, color: string) {
-    const headLen = 12;
+  function drawArrow(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, color: string, width: number) {
+    const headLen = arrowHeadLength(width);
     const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = width;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -1088,7 +1096,7 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
     let from = shapeAt(b, a.x1, a.y1);
     let to = shapeAt(b, a.x2, a.y2);
     if (from && to && selKey(from) === selKey(to)) { from = null; to = null; } // within one shape: a plain arrow
-    const arrow: Arrow = { id: "arr-" + Date.now(), x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, color, from, to };
+    const arrow: Arrow = { id: "arr-" + Date.now(), x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2, color, width: strokeWidthRef.current, from, to };
     return from || to ? { ...arrow, ...connectorEnds(arrow, b) } : arrow;
   }, [boardShapes]);
 
@@ -1288,7 +1296,7 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
       if (drawingRef.current.active) {
         const pts = drawingRef.current.points;
         if (pts.length >= 2) {
-          setLines((prev) => [...prev, { id: "line-" + Date.now(), points: [...pts], color: drawColor, width: 2 }]);
+          setLines((prev) => [...prev, { id: "line-" + Date.now(), points: [...pts], color: drawColor, width: strokeWidthRef.current }]);
           changed = true;
         }
         drawingRef.current = { active: false, points: [] };
@@ -1466,7 +1474,7 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
       if (drawingRef.current.active) {
         const pts = drawingRef.current.points;
         if (pts.length >= 2) {
-          setLines((prev) => [...prev, { id: "line-" + Date.now(), points: [...pts], color: drawColor, width: 2 }]);
+          setLines((prev) => [...prev, { id: "line-" + Date.now(), points: [...pts], color: drawColor, width: strokeWidthRef.current }]);
           changed = true;
         }
         drawingRef.current = { active: false, points: [] };
@@ -2240,8 +2248,16 @@ function WhiteboardEditor({ whiteboardId, onClose, saved }: Props & { saved: Whi
         {(mode === "arrow" || mode === "draw") && (
           <div className="whiteboard-toolbar-group">
             <span className="whiteboard-toolbar-label">Width:</span>
-            {(["S", "M", "L"] as const).map((s) => (
-              <button key={s} className="btn btn-sm" style={{ minWidth: 24, padding: "2px 5px", fontSize: 10, opacity: s === "M" ? 1 : 0.5 }} disabled>
+            {STROKE_SIZES.map((s) => (
+              <button
+                key={s}
+                className={`btn btn-sm ${strokeSize === s ? "btn-primary" : ""}`}
+                onClick={() => setStrokeSize(s)}
+                title={`${s === "S" ? "Thin" : s === "M" ? "Medium" : "Thick"} ${mode === "arrow" ? "arrows" : "strokes"} (${STROKE_WIDTHS[s]} px)`}
+                aria-pressed={strokeSize === s}
+                data-testid={`whiteboard-width-${s}`}
+                style={{ minWidth: 24, padding: "2px 5px", fontSize: 10 }}
+              >
                 {s}
               </button>
             ))}
