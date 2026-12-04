@@ -1872,6 +1872,8 @@ pub fn run() {
             notebooks::mirror_status,
             notebooks::mirror_rebuild,
             notebooks::mirror_open_folder,
+            notebooks::page_file_path,
+            notebooks::reveal_page_file,
             notebooks::git_sync_resolve_deletions,
             notebooks::outside_edit_set_blocks,
             platform::get_platform_capabilities,

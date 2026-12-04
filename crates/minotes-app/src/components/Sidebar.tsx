@@ -7,7 +7,7 @@ import { showToast, showUndoToast } from "../lib/toast";
 import { ContextMenuPortal } from "../lib/ContextMenuPortal";
 import { getSettings, type MiNotesSettings } from "../lib/settings";
 import NotebookSwitcher from "./NotebookSwitcher";
-import { NOTEBOOK_SWITCHED } from "../lib/notebooks";
+import { NOTEBOOK_SWITCHED, useCapabilities } from "../lib/notebooks";
 import { useEscapeToClose } from "../lib/escapeStack";
 import { folderNameConflict } from "../lib/folderNames";
 import { openModeFrom, openInTab, preventMiddlePaste } from "../lib/openIntent";
@@ -793,11 +793,19 @@ function DraggablePage({
   const [dropPos, setDropPos] = useState<"above" | "below" | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const pageEntry = () => ({ notebook: "", kind: "page" as const, pageId: page.id, title: page.title });
+  const caps = useCapabilities();
+  // The page's file in the markdown copy, asked for each time the menu opens
+  // ("Show in folder" / "Copy path"; no items until the answer is in).
+  const [pageFile, setPageFile] = useState<api.PageFile | null>(null);
 
   // `viaKeyboard`: focus the first menu item so arrows/Enter work right away.
   const openMenu = (x: number, y: number, viaKeyboard = false) => {
     setCtxMenu({ x, y });
     setShowMoveSubmenu(false);
+    setPageFile(null);
+    if (caps.reveal_folder) {
+      api.pageFilePath(page.id).then(setPageFile).catch(() => setPageFile(null));
+    }
     if (viaKeyboard) {
       setTimeout(() => {
         (document.querySelector(".sidebar-context-menu .sidebar-context-menu-item") as HTMLElement | null)?.focus();
@@ -884,6 +892,26 @@ function DraggablePage({
       onRefresh();
     } catch (e) {
       console.error("Duplicate failed:", e);
+    }
+  };
+
+  const handleRevealFile = async () => {
+    closeMenu();
+    try {
+      await api.revealPageFile(page.id);
+    } catch (e) {
+      showToast(`Couldn't show the file: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleCopyPath = async () => {
+    closeMenu();
+    if (!pageFile?.path) return;
+    try {
+      await navigator.clipboard.writeText(pageFile.path);
+      showToast("Path copied");
+    } catch (e) {
+      showToast(`Couldn't copy the path: ${errorMessage(e)}`);
     }
   };
 
@@ -1068,6 +1096,31 @@ function DraggablePage({
           >
             &#8627; Copy
           </button>
+          {pageFile?.available && (() => {
+            const why = pageFile.path ? undefined : "This page hasn't been written to the markdown copy yet";
+            return (
+              <>
+                <button
+                  className="sidebar-context-menu-item"
+                  data-testid="page-menu-reveal-file"
+                  disabled={!pageFile.path}
+                  title={why ?? "Show this page's markdown file in the file manager"}
+                  onClick={handleRevealFile}
+                >
+                  <Icon name="folderOpen" size={14} /> Show in folder
+                </button>
+                <button
+                  className="sidebar-context-menu-item"
+                  data-testid="page-menu-copy-path"
+                  disabled={!pageFile.path}
+                  title={why ?? pageFile.path ?? undefined}
+                  onClick={handleCopyPath}
+                >
+                  <Icon name="file" size={14} /> Copy path
+                </button>
+              </>
+            );
+          })()}
           <button
             className="sidebar-context-menu-item"
             onClick={handleTogglePin}

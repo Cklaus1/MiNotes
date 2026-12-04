@@ -645,6 +645,15 @@ export const moveNotebookToFolder = (path: string) =>
 export const mirrorStatus = () => invoke<MirrorStatus>("mirror_status");
 export const mirrorRebuild = () => invoke<MirrorStatus>("mirror_rebuild");
 export const mirrorOpenFolder = () => invoke<void>("mirror_open_folder");
+/**
+ * A page's file in the markdown copy. `available` is false where pages have no
+ * files (encrypted notebook, copy turned off, Android); `path` is null until the
+ * copy has written the page.
+ */
+export interface PageFile { available: boolean; path: string | null }
+export const pageFilePath = (pageId: string) => invoke<PageFile>("page_file_path", { pageId });
+/** Show the page's file in the system file manager (never opens it). */
+export const revealPageFile = (pageId: string) => invoke<void>("reveal_page_file", { pageId });
 
 /** What this platform can do with notebooks (Android: app storage, no folders). */
 export interface PlatformCapabilities {
