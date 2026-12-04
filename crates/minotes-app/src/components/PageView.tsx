@@ -1911,6 +1911,9 @@ export default function PageView({
       // Keys typed inside an editor/input belong to that editor: Backspace must
       // delete a character, not every selected block; Ctrl+C copies the text.
       if (isEditingTarget(e.target)) return;
+      // A canvas (whiteboard, kanban, mind map) covers the page: its keys are its
+      // own. Delete on a board must never delete the selected board block below.
+      if (document.querySelector(".canvas-layer")) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         deleteSelected();
