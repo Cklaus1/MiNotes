@@ -2105,8 +2105,9 @@ export default function PageView({
       }
     };
     // A plain click into an editor ends the block selection (shift-click extends it).
+    // A right-click keeps it: the block menu then acts on the whole selection.
     const mouseHandler = (e: MouseEvent) => {
-      if (e.shiftKey) return;
+      if (e.shiftKey || e.button !== 0) return;
       if (isEditingTarget(e.target)) {
         setSelectedBlockIds(new Set());
         setSelectionAnchor(null);
