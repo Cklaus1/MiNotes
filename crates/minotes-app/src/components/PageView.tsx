@@ -34,6 +34,7 @@ import { getSettingsCached } from "../lib/cachedSettings";
 import RemoteImageBar from "./RemoteImageBar";
 import { hasOpenLayer } from "../lib/layers";
 import { isCardBlock, isEmptyContent } from "../lib/cardBlocks";
+import { LIST_TYPE_KEY, LIST_TYPE_NUMBER, TURN_INTO, listNumbers, nextTaskState, turnIntoContent, withTaskState, type TurnIntoKind } from "../lib/turnInto";
 import Icon from "./Icon";
 import PropertyEditor from "./PropertyEditor";
 import { isInternalProperty } from "../lib/propertyKeys";
@@ -281,6 +282,8 @@ export default function PageView({
   }, []);
   const [linkPreview, setLinkPreview] = useState<{ pageName: string; x: number; y: number } | null>(null);
   const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(new Set());
+  const selectedRef = useRef(selectedBlockIds);
+  selectedRef.current = selectedBlockIds;
   const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
   // Bug #19: refs keyed by block id (not array index) so focus-by-id is reliable.
   const blockRefs = useRef<Map<string, BlockItemHandle | null>>(new Map());
@@ -645,6 +648,12 @@ export default function PageView({
       }
       resolveTempId(tempId, created.id);
       undoStack.push({ type: 'create', blockId: created.id, pageId: page.id, newContent: contentAfterCursor, timestamp: Date.now() });
+      // Enter in a numbered block: the next item is numbered too (a list grows).
+      if (!asChild && !opts?.sibling && numberedRef.current.has(rid(blockId))) {
+        const newId = created.id;
+        setNumberedIds(prev => new Set(prev).add(newId));
+        try { await api.setProperty(newId, "block", LIST_TYPE_KEY, LIST_TYPE_NUMBER); } catch { /* shown as a bullet */ }
+      }
     });
   };
 
@@ -1810,6 +1819,108 @@ export default function PageView({
   onPageLinkClickRef.current = onPageLinkClick;
 
   // UX-013: Batch operations on multi-block selection
+  // ── Turn into (lib/turnInto.ts): task / checkbox / numbered / plain ──────────
+  // Numbered blocks carry a block property; which blocks those are is read once
+  // per page load (one batched call) and kept here, keyed by real block id.
+  const [numberedIds, setNumberedIds] = useState<Set<string>>(() => new Set());
+  const numberedRef = useRef(numberedIds);
+  numberedRef.current = numberedIds;
+  useEffect(() => {
+    let cancelled = false;
+    const ids = pageTree.blocks.map(b => b.id);
+    if (ids.length === 0) { setNumberedIds(new Set()); return; }
+    api.getPropertiesBatch(ids).then((map) => {
+      if (cancelled) return;
+      const s = new Set<string>();
+      for (const [id, props] of Object.entries(map)) {
+        if (props.some(p => p.key === LIST_TYPE_KEY && p.value === LIST_TYPE_NUMBER)) s.add(id);
+      }
+      setNumberedIds(s);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [pageTree]);
+  const listNumberMap = useMemo(
+    () => listNumbers(localBlocks.map(b => ({ id: rid(b.id), parent_id: b.parent_id ? rid(b.parent_id) : null })), numberedIds),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [localBlocks, numberedIds],
+  );
+
+  type BatchEdit = { id: string; oldContent: string; newContent: string };
+  type PropEdit = { id: string; key: string; oldValue: string | null; newValue: string | null };
+  /** Several blocks' text and properties changed in one step: local first, then saved, one undo entry. */
+  const applyBlockBatch = (edits: BatchEdit[], propEdits: PropEdit[]) => {
+    for (const e of edits) handleBlockUpdate(e.id, e.newContent);
+    if (propEdits.length) {
+      setNumberedIds(prev => {
+        const s = new Set(prev);
+        for (const p of propEdits) { if (p.newValue === null) s.delete(p.id); else s.add(p.id); }
+        return s;
+      });
+    }
+    const first = edits[0]?.id ?? propEdits[0]?.id;
+    enqueue(async () => {
+      try {
+        for (const p of propEdits) {
+          if (p.newValue === null) await api.deleteProperty(p.id, p.key);
+          else await api.setProperty(p.id, "block", p.key, p.newValue);
+        }
+        undoStack.push({
+          type: 'batch-update', blockId: rid(first!), pageId: page.id,
+          edits: edits.map(e => ({ ...e, id: rid(e.id) })), propEdits, timestamp: Date.now(),
+        });
+      } catch (e) {
+        console.error("turn into failed:", e);
+        showToast(`Couldn't change the blocks: ${errorMessage(e)}`);
+        onRefreshPage();
+      }
+    });
+  };
+
+  /** The blocks an action on `blockId` covers: the selection when it is part of it, else just that block. */
+  const actionTargets = (blockId: string | null): Block[] => {
+    const current = localBlocksRef.current;
+    const sel = selectedRef.current;
+    const ids = blockId && !sel.has(blockId) ? new Set([blockId]) : sel;
+    // Whiteboard / link-preview cards are not text items.
+    return current.filter(b => ids.has(b.id) && !isCardBlock(b.content));
+  };
+
+  const turnInto = (blockId: string | null, kind: TurnIntoKind) => {
+    const targets = actionTargets(blockId);
+    if (targets.length === 0) return;
+    const edits: BatchEdit[] = [];
+    const propEdits: PropEdit[] = [];
+    for (const b of targets) {
+      const next = turnIntoContent(b.content, kind);
+      if (next !== b.content) edits.push({ id: b.id, oldContent: b.content, newContent: next });
+      const realId = rid(b.id);
+      const was = numberedRef.current.has(realId);
+      const want = kind === "numbered" ? true : kind === "plain" ? false : was;
+      if (want !== was) {
+        propEdits.push({ id: realId, key: LIST_TYPE_KEY, oldValue: was ? LIST_TYPE_NUMBER : null, newValue: want ? LIST_TYPE_NUMBER : null });
+      }
+    }
+    if (edits.length === 0 && propEdits.length === 0) return;
+    applyBlockBatch(edits, propEdits);
+  };
+  const turnIntoRef = useRef(turnInto);
+  turnIntoRef.current = turnInto;
+  const turnIntoLive = useCallback((blockId: string, kind: TurnIntoKind) => turnIntoRef.current(blockId, kind), []);
+
+  // Ctrl+Enter on a selection: every selected block moves to the state after the
+  // first one's (none → TODO → DOING → DONE → none), so they stay in step.
+  const cycleSelectedTasks = () => {
+    const targets = actionTargets(null);
+    if (targets.length === 0) return;
+    const state = nextTaskState(targets[0].content);
+    const edits = targets
+      .map(b => ({ id: b.id, oldContent: b.content, newContent: withTaskState(b.content, state) }))
+      .filter(e => e.newContent !== e.oldContent);
+    if (edits.length) applyBlockBatch(edits, []);
+  };
+  const cycleSelectedTasksRef = useRef(cycleSelectedTasks);
+  cycleSelectedTasksRef.current = cycleSelectedTasks;
+
   const deleteSelected = useCallback(async () => {
     // Blocks created by a just-pressed Enter must exist before they can be deleted.
     await opQueueRef.current;
@@ -1977,6 +2088,11 @@ export default function PageView({
           if (ensureRenderedRef.current(id)) setTimeout(scroll, 30); else scroll();
         }
       }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        cycleSelectedTasksRef.current();
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && selectedBlockIds.size === 1) {
         e.preventDefault();
         const [id] = [...selectedBlockIds];
@@ -2119,6 +2235,9 @@ export default function PageView({
       onOutdentAtStart={handleOutdent}
       onDeleteEmpty={handleDeleteEmpty}
       onSelectBlock={selectBlockOnly}
+      onTurnInto={turnIntoLive}
+      turnIntoCount={selectedBlockIds.size}
+      listNumber={listNumberMap.get(rid(block.id))}
       onUndoMove={handleUndoMove}
       onEscape={handleEscape}
       onDuplicate={handleDuplicate}
@@ -2167,7 +2286,7 @@ export default function PageView({
       ? renderBlockItem(filteredVisibleBlocks[part.index], part.index)
       : <div key={`gap-${part.from}`} className="block-gap" aria-hidden="true" data-gap={`${part.from}-${part.to}`} style={{ height: prefix[part.to] - prefix[part.from] }} />);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredVisibleBlocks, renderLimit, selectedBlockIds, blockTreeInfo, collapsedBlocks, windowed, winStart, winEnd, activeBlockId, dragPinId, enterPinId]);
+  }, [filteredVisibleBlocks, renderLimit, selectedBlockIds, blockTreeInfo, collapsedBlocks, windowed, winStart, winEnd, activeBlockId, dragPinId, enterPinId, listNumberMap]);
 
   // Windowed: remember each shown block's height (for its spacer later), and keep
   // the view still when a block shown for the first time above it isn't as tall
@@ -2478,6 +2597,23 @@ export default function PageView({
             </>
           )}
         </div>
+        {selectedBlockIds.size > 0 && (
+          <div className="selection-bar" role="toolbar" aria-label="Selected blocks" data-testid="selection-bar"
+            onMouseDown={(e) => e.preventDefault()}>
+            <span className="selection-bar-count">{plural(selectedBlockIds.size, "block")} · Turn into</span>
+            {TURN_INTO.map((t) => (
+              <button
+                key={t.kind}
+                className="btn btn-sm"
+                data-testid={`selection-turn-${t.kind}`}
+                title={`${t.label}: ${t.hint}${t.kind === "task" ? " (Ctrl+Enter cycles the state)" : ""}`}
+                onClick={() => turnInto(null, t.kind)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {linkPreview && (
         <LinkPreview

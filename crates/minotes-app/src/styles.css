@@ -655,6 +655,45 @@ body {
   transition: background 0.15s;
 }
 
+/* Numbered block (Turn into → Numbered): its number replaces the dot. */
+.block[data-list-number]::before {
+  content: attr(data-list-number);
+  width: auto;
+  height: auto;
+  min-width: 14px;
+  left: -6px;
+  top: 3px;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Block selection bar: what the selected blocks can be turned into. */
+.selection-bar {
+  position: sticky;
+  bottom: 16px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 12px auto 0;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+.selection-bar-count {
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
 /* Heading blocks — larger bullets + left accent border */
 .block:has(.ProseMirror > h1)::before {
   width: 6px;
@@ -4165,6 +4204,13 @@ body.theme-light { /* matches our light theme */ }
   cursor: default;
   background: none;
   color: var(--text-secondary);
+}
+
+.block-context-menu-label {
+  padding: 4px 12px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .block-context-menu-sep {
