@@ -34,6 +34,10 @@ pub struct PlatformCapabilities {
     pub keychain: bool,
     /// Export / import a whole notebook as a .zip.
     pub notebook_zip: bool,
+    /// Files dropped from the OS come through Tauri's native drop handler (with
+    /// paths). False on Windows, where that handler is off so HTML5 drag and
+    /// drop works: dropped files arrive as HTML5 `File`s instead.
+    pub native_file_drop: bool,
 }
 
 pub fn capabilities() -> PlatformCapabilities {
@@ -51,6 +55,7 @@ pub fn capabilities() -> PlatformCapabilities {
         import_from_files: !app,
         keychain: !cfg!(target_os = "android"),
         notebook_zip: true,
+        native_file_drop: !cfg!(windows),
     }
 }
 

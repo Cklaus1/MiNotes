@@ -742,6 +742,8 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
         setDropPosition(null);
       }}
       onDrop={(e) => {
+        // Files from the OS (not a block drag): ImportMount attaches them to this block.
+        if (!draggingBlock.id && [...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
         e.stopPropagation();
         const draggedId = e.dataTransfer.getData("text/block-id") || draggingBlock.id;
