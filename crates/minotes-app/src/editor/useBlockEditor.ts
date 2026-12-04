@@ -57,6 +57,8 @@ interface UseBlockEditorOptions {
   onEnterBlank?: () => boolean;
   /** Backspace at the very start: a nested block outdents (true); false lets the merge run. */
   onOutdentAtStart?: () => boolean;
+  /** Delete in a block with no content at all: remove the block (true when it did). */
+  onDeleteEmpty?: () => boolean;
   /**
    * Ctrl+Z right after this editor indented / outdented its block (no typing
    * since): undo that move. Resolves false when there was none to undo — the
@@ -97,6 +99,7 @@ export function useBlockEditor({
   onOutdent,
   onEnterBlank,
   onOutdentAtStart,
+  onDeleteEmpty,
   onUndoMove,
   onEscape,
   onSlashCommand,
@@ -127,6 +130,7 @@ export function useBlockEditor({
   const onOutdentRef = useRef(onOutdent);
   const onEnterBlankRef = useRef(onEnterBlank);
   const onOutdentAtStartRef = useRef(onOutdentAtStart);
+  const onDeleteEmptyRef = useRef(onDeleteEmpty);
   const onUndoMoveRef = useRef(onUndoMove);
   // Indents / outdents made from this editor since its last text edit: that many
   // Ctrl+Z presses undo a move instead of typing (the text history has none).
@@ -163,6 +167,7 @@ export function useBlockEditor({
   onOutdentRef.current = onOutdent;
   onEnterBlankRef.current = onEnterBlank;
   onOutdentAtStartRef.current = onOutdentAtStart;
+  onDeleteEmptyRef.current = onDeleteEmpty;
   onUndoMoveRef.current = onUndoMove;
   onEscapeRef.current = onEscape;
   onSlashCommandRef.current = onSlashCommand;
@@ -460,6 +465,16 @@ export function useBlockEditor({
           event.preventDefault();
           moved(true);
           return true;
+        }
+
+        // Delete in an empty block (no text, not even a marker) removes the block;
+        // the caret goes to the next one (PageView). Delete in text is left alone.
+        if (event.key === "Delete" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+            onDeleteEmptyRef.current && isBlankDoc(view.state.doc) && (view.dom.textContent ?? "").trim() === "") {
+          if (onDeleteEmptyRef.current()) {
+            event.preventDefault();
+            return true;
+          }
         }
 
         // Backspace at position 0 — merge with previous block

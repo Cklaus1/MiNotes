@@ -28,6 +28,7 @@ import { getBlockRef, hydrateBlockRefs, requestBlockRefs, subscribeBlockRefs } f
 import { copyCode } from "../editor/codeBlockView";
 import { openModeFrom, openWikiLinkInTab, preventMiddlePaste } from "../lib/openIntent";
 import "../editor/editor.css";
+import type { TurnIntoKind } from "../lib/turnInto";
 
 // Lazy-load CM6 editor — only downloaded when obsidianEditorEnabled
 const CM6BlockEditor = lazy(() => import("../editor/CM6BlockEditor"));
@@ -243,6 +244,16 @@ interface Props {
   onEnterBlank?: (blockId: string) => boolean;
   /** Backspace at the very start: a nested block outdents (true); else the merge runs. */
   onOutdentAtStart?: (blockId: string) => boolean;
+  /** Delete in an empty block: remove it (true when it did). */
+  onDeleteEmpty?: (blockId: string) => boolean;
+  /** A plain click on the drag handle: select this block (Delete / Backspace then remove it). */
+  onSelectBlock?: (blockId: string) => void;
+  /** Turn into (block menu): this block, or the whole selection when it is selected. */
+  onTurnInto?: (blockId: string, kind: TurnIntoKind) => void;
+  /** Blocks the menu's Turn into acts on (the selection size when this block is selected). */
+  turnIntoCount?: number;
+  /** Numbered block (Turn into → Numbered): its number, drawn in place of the bullet. */
+  listNumber?: number;
   /** Ctrl+Z right after an indent / outdent from this block's editor. */
   onUndoMove?: (blockId: string) => Promise<boolean>;
   onEscape?: (blockId: string) => void;
@@ -297,7 +308,7 @@ function setBlockDragImage(e: React.DragEvent, blockEl: HTMLElement | null) {
 const BlockItem = forwardRef<BlockItemHandle, Props>(({
   block, depth = 0, hasChildren = false, isLastSibling = false, isOnActivePath = false, onFocusBlock, onBlurBlock, dataBlockId, selected = false, onUpdate, onDelete, onPageLinkClick,
   onBlockRefClick, onEnter, canEnter, onBackspaceAtStart, onArrowUp, onArrowDown, onPasteMultiline, onPasteBlocks,
-  onIndent, onOutdent, onEnterBlank, onOutdentAtStart, onUndoMove, onEscape, onDuplicate, onToggleCollapse, onSetCollapsed, onSetAllCollapsed, collapsed = false, hiddenCount = 0,
+  onIndent, onOutdent, onEnterBlank, onOutdentAtStart, onDeleteEmpty, onSelectBlock, onTurnInto, turnIntoCount = 1, listNumber, onUndoMove, onEscape, onDuplicate, onToggleCollapse, onSetCollapsed, onSetAllCollapsed, collapsed = false, hiddenCount = 0,
   onZoomIn, onShiftClick, onOpenWhiteboard, onDragReorder, onInsertTemplate, onSaveAsTemplate,
 }, ref) => {
   const settings = getSettingsCached();
@@ -430,6 +441,7 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
     onOutdent: onOutdent ? () => onOutdent(block.id) : undefined,
     onEnterBlank: onEnterBlank ? () => onEnterBlank(block.id) : undefined,
     onOutdentAtStart: onOutdentAtStart ? () => onOutdentAtStart(block.id) : undefined,
+    onDeleteEmpty: onDeleteEmpty ? () => onDeleteEmpty(block.id) : undefined,
     onUndoMove: onUndoMove ? () => onUndoMove(block.id) : undefined,
     onEscape: onEscape ? () => onEscape(block.id) : undefined,
     onSetCollapsed: onSetCollapsed ? (c) => onSetCollapsed(block.id, c) : undefined,
@@ -703,6 +715,7 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
       data-tree-last={isLastSibling ? "true" : undefined}
       data-active-path={isOnActivePath ? "true" : undefined}
       data-block-id={dataBlockId ?? block.id}
+      data-list-number={listNumber ? `${listNumber}.` : undefined}
       onFocusCapture={() => onFocusBlock?.(block.id)}
       onBlurCapture={() => { onBlurBlock?.(); requestEditorSweep(); }}
       onContextMenu={handleContextMenu}
@@ -729,6 +742,8 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
         setDropPosition(null);
       }}
       onDrop={(e) => {
+        // Files from the OS (not a block drag): ImportMount attaches them to this block.
+        if (!draggingBlock.id && [...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
         e.stopPropagation();
         const draggedId = e.dataTransfer.getData("text/block-id") || draggingBlock.id;
@@ -759,7 +774,16 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
             // After a drop elsewhere (or a cancelled drag) no block is being dragged.
             setTimeout(() => { draggingBlock.id = null; }, 0);
           }}
-          title="Drag to reorder"
+          onClick={(e) => {
+            // A click (not a drag) selects the block: Delete / Backspace remove it,
+            // Enter edits it (or starts a new block after a whiteboard / preview card).
+            if (!onSelectBlock) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey && onShiftClick) onShiftClick(block.id);
+            else onSelectBlock(block.id);
+          }}
+          title="Drag to reorder · click to select"
         >
           ⠿
         </div>
@@ -922,6 +946,8 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
           onTableAction={menuInTable ? (action) => { handleTableAction(action); } : undefined}
           onSaveAsTemplate={onSaveAsTemplate ? () => onSaveAsTemplate(block.id) : undefined}
           onIndent={onIndent ? () => { onIndent(block.id); } : undefined}
+          onTurnInto={onTurnInto ? (kind) => onTurnInto(block.id, kind) : undefined}
+          turnIntoCount={selected ? turnIntoCount : 1}
           onOutdent={onOutdent && depth > 0 ? () => { onOutdent(block.id); } : undefined}
         />
       )}
@@ -941,6 +967,8 @@ export default React.memo(BlockItem, (prev, next) => {
     prev.block === next.block &&
     prev.depth === next.depth &&
     prev.selected === next.selected &&
+    prev.listNumber === next.listNumber &&
+    (prev.turnIntoCount ?? 1) === (next.turnIntoCount ?? 1) &&
     prev.hasChildren === next.hasChildren &&
     prev.isLastSibling === next.isLastSibling &&
     prev.collapsed === next.collapsed &&

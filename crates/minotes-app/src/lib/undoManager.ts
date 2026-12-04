@@ -13,13 +13,24 @@ export function placeBlock(id: string, parentId: string | null, position: number
   return parentId ? api.moveBlock(id, parentId, position) : api.reorderBlock(id, undefined, position);
 }
 
+/** A block property set to `value`, or removed (null). */
+function writeProp(id: string, key: string, value: string | null) {
+  return value === null ? api.deleteProperty(id, key) : api.setProperty(id, "block", key, value);
+}
+
+/** 'batch-update': write every block's text and properties back (undo) or again (redo). */
+async function applyBatch(action: { edits?: { id: string; oldContent: string; newContent: string }[]; propEdits?: { id: string; key: string; oldValue: string | null; newValue: string | null }[] }, undo: boolean) {
+  for (const e of action.edits ?? []) await api.updateBlock(e.id, undo ? e.oldContent : e.newContent);
+  for (const p of action.propEdits ?? []) await writeProp(p.id, p.key, undo ? p.oldValue : p.newValue);
+}
+
 /**
  * Tell views that undo/redo rewrote these blocks server-side, so any optimistic
  * "recently deleted/edited" bookkeeping for them is stale and the next fetched
  * tree must win (PageView listens).
  */
-function notifyTouched(action: { blockId: string; restore?: RestoreBlock[]; before?: RestoreBlock[]; after?: RestoreBlock[] }) {
-  const ids = [action.blockId, ...[...(action.restore ?? []), ...(action.before ?? []), ...(action.after ?? [])].map(b => b.id)];
+function notifyTouched(action: { blockId: string; restore?: RestoreBlock[]; before?: RestoreBlock[]; after?: RestoreBlock[]; edits?: { id: string }[] }) {
+  const ids = [action.blockId, ...[...(action.restore ?? []), ...(action.before ?? []), ...(action.after ?? []), ...(action.edits ?? [])].map(b => b.id)];
   window.dispatchEvent(new CustomEvent("minotes-undo-applied", { detail: { ids } }));
 }
 
@@ -57,6 +68,9 @@ export async function executeUndo(): Promise<boolean> {
       if (action.oldContent !== undefined) {
         await api.updateBlock(action.blockId, action.oldContent);
       }
+      break;
+    case 'batch-update':
+      await applyBatch(action, true);
       break;
     case 'reparent':
       await api.reparentBlock(action.blockId, action.oldParentId ?? undefined);
@@ -100,6 +114,9 @@ export async function executeRedo(): Promise<boolean> {
       if (action.newContent !== undefined) {
         await api.updateBlock(action.blockId, action.newContent);
       }
+      break;
+    case 'batch-update':
+      await applyBatch(action, false);
       break;
     case 'reparent':
       await api.reparentBlock(action.blockId, action.newParentId ?? undefined);
