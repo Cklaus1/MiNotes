@@ -4,6 +4,9 @@ All notable changes to MiNotes are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+- Turn into: selected blocks (or one block, from its right-click menu) become tasks, checkboxes, a numbered list or plain bullets in one step (one undo). Numbered blocks use Logseq's `logseq.order-list-type:: number` and keep counting when you press Enter. Ctrl+Enter on a selection moves every selected block to TODO, then DOING, DONE and back to plain.
+
 ### Changed
 - Click a block's drag handle (⠿) to select it; Delete or Backspace then removes the block. Delete in an empty block removes it.
 - TODO / DOING / DONE use one colour set everywhere (page, kanban, Tasks view, mind map, backlinks): TODO blue, DOING yellow, DONE green.
@@ -12,6 +15,8 @@ All notable changes to MiNotes are listed here. The format follows [Keep a Chang
 - After closing a whiteboard its block is selected, so Enter starts a new block after it; clicking below the last block also adds one.
 - Tasks typed on a page show on its kanban board right away, without reopening the page.
 - The whiteboard Width buttons (S / M / L) work for pen strokes and arrows.
+- Windows: blocks, kanban cards and tabs can be dragged again (the native file-drop handler took every drag); files dropped from Explorer onto a block are still attached to it.
+- Right-clicking a selected block keeps the selection, so the menu acts on all selected blocks.
 
 ## [0.1.0] - unreleased
 
