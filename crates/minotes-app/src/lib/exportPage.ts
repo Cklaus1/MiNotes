@@ -39,8 +39,14 @@ export function exportAsHtml(pageTree: PageTree): string {
   // Blocks come in outline order; positions are per parent, so never sort by them.
   const title = escapeHtml(page.title);
   let body = `<h1>${title}</h1>\n`;
+  let started = false;
   for (const block of blocks) {
-    if (!block.content.trim()) continue;
+    if (!block.content.trim()) {
+      // A top-level empty line is a gap between thoughts, as in the app (none before the first line).
+      if (started && !block.parent_id) body += '<div class="gap"></div>\n';
+      continue;
+    }
+    started = true;
     body += mdToHtml(block.content) + "\n";
   }
 
@@ -58,6 +64,7 @@ export function exportAsHtml(pageTree: PageTree): string {
   code { background: #313244; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
   hr { border: none; border-top: 1px solid #45475a; margin: 16px 0; }
   li { margin: 4px 0; }
+  .gap { height: 1.2em; }
   del { color: #6c7086; }
   strong { font-weight: 700; }
   @media print { body { color: #1e1e2e; background: white; } code { background: #f0f0f0; } hr { border-color: #ccc; } }

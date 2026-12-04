@@ -51,8 +51,9 @@ interface UseBlockEditorOptions {
   onOutdent?: () => boolean | void;
   /**
    * Enter on an empty block (no text, or only a list / task marker): a nested
-   * block outdents, a top-level one stays put (document-style indent, "option B").
-   * Return true when the block moved.
+   * block outdents (document-style indent, "option B"). Return true when the
+   * block moved; false (top level) leaves an empty line as a gap and Enter makes
+   * a new line below it, while a marker-only line stays put.
    */
   onEnterBlank?: () => boolean;
   /** Backspace at the very start: a nested block outdents (true); false lets the merge run. */
@@ -413,12 +414,21 @@ export function useBlockEditor({
         // Enter — split block (unless Shift, inside list/code/table/blockquote, or popup open)
         if (event.key === "Enter" && !event.shiftKey && onEnterRef.current && !document.querySelector('.tippy-box')) {
           // An empty line (or only a list / task marker): a nested block steps out
-          // one level, a top-level one stays — never a stack of empty blocks. The
-          // DOM is checked too: text typed an instant ago may not be in the state yet.
+          // one level. At the top level a truly empty line stays as a gap and
+          // Enter starts a new line below it ("two returns = a space", like a
+          // document); a top-level line holding only a marker stays put. The DOM
+          // is checked too: text typed an instant ago may not be in the state yet.
           if (onEnterBlankRef.current && isBlankDoc(view.state.doc) && isBlankBlock(view.dom.textContent ?? "")) {
-            event.preventDefault();
-            moved(onEnterBlankRef.current());
-            return true;
+            if (onEnterBlankRef.current()) {
+              event.preventDefault();
+              moved(true);
+              return true;
+            }
+            if (view.state.doc.textContent.trim() !== "" || (view.dom.textContent ?? "").trim() !== "") {
+              event.preventDefault();
+              return true;
+            }
+            // Falls through: the normal split makes the new line below.
           }
           const { state } = view;
           const { $from } = state.selection;

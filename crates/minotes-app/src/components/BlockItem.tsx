@@ -694,7 +694,7 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
   return (
     <div
       ref={rootRef}
-      className={`block${selected ? " selected" : ""}${isCard ? " is-flashcard" : ""}${isDone ? " todo-done" : ""}${collapsed && hasChildren ? " is-collapsed" : ""}${dropPosition ? ` drop-${dropPosition}` : ""}`}
+      className={`block${!hasChildren && block.content.trim() === "" ? " is-gap" : ""}${selected ? " selected" : ""}${isCard ? " is-flashcard" : ""}${isDone ? " todo-done" : ""}${collapsed && hasChildren ? " is-collapsed" : ""}${dropPosition ? ` drop-${dropPosition}` : ""}`}
       data-depth={depth > 0 ? String(depth) : undefined}
       style={depth > 0 || (collapsed && hasChildren) ? ({
         ...(depth > 0 ? { "--depth": depth } : {}),
