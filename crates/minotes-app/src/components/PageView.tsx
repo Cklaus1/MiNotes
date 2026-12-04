@@ -18,6 +18,7 @@ import UnlinkedRefsPanel from "./UnlinkedRefsPanel";
 import LinkPreview from "./LinkPreview";
 import { undoStack, type UndoMove } from "../lib/undoStack";
 import { executeRedo, executeUndo, placeBlock } from "../lib/undoManager";
+import { undoScope } from "../lib/undoScope";
 import { isTabKey } from "../editor/useBlockEditor";
 import { registerTestApi } from "../lib/testApi";
 import TableOfContents from "./TableOfContents";
@@ -1895,7 +1896,7 @@ export default function PageView({
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
       const isRedo = (k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey);
-      if (!isRedo) return;
+      if (!isRedo || undoScope()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||
           t.closest?.(".ProseMirror, .cm-editor"))) return;

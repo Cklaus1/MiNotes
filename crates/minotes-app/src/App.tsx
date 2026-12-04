@@ -31,6 +31,7 @@ import { initTestApi, registerTestApi } from "./lib/testApi";
 import { loadEnabledSnippets } from "./lib/cssLoader";
 import { isOnboardingComplete, markOnboardingComplete, TUTORIAL_BLOCKS } from "./lib/onboarding";
 import { executeUndo } from "./lib/undoManager";
+import { undoScope } from "./lib/undoScope";
 import { undoStack } from "./lib/undoStack";
 import { showToast, showUndoToast } from "./lib/toast";
 import { plural } from "./lib/confirm";
@@ -503,7 +504,7 @@ export default function App() {
     // already sits in a block of the page shown next (capture phase, so it runs
     // before the editor's own undo, which has nothing to undo on a fresh page).
     const onUndoKey = (e: KeyboardEvent) => {
-      if (!pageUndoRef.current || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (!pageUndoRef.current || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || undoScope()) return;
       if (e.key.toLowerCase() !== "z") return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
@@ -1025,7 +1026,7 @@ export default function App() {
       // Cmd/Ctrl+Z — undo (inside an editor the editor's own undo runs; a page
       // delete is undone by the capture-phase listener below)
       if (key === "z" && !e.shiftKey && !e.altKey) {
-        if (!inEditor && !inTextField) {
+        if (!inEditor && !inTextField && !undoScope()) {
           e.preventDefault();
           executeUndo()
             .then(() => activePage ? openPage(activePage.page.id) : Promise.resolve())
