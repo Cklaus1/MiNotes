@@ -52,7 +52,7 @@ import {
 } from "./lib/notebooks";
 import { OPEN_IN_NOTEBOOK, type OpenInNotebook } from "./lib/crossNotebook";
 import { setPendingReveal } from "./lib/pendingReveal";
-import { trackWrite } from "./lib/pendingEdits";
+import { flushPendingEdits, trackWrite } from "./lib/pendingEdits";
 import { notifyCardsChanged } from "./lib/cards";
 // ── AI platform ──
 import AiMount from "./components/AiMount";
@@ -303,6 +303,37 @@ export default function App() {
   }, []);
   // A board belongs to the page it was opened from: once the canvas closes, the
   // Draw tab must not silently reopen it over another page.
+  // The canvas views (kanban, mind map) draw the page from `activePage.blocks`,
+  // which PageView's edits don't update (it keeps its own optimistic copy; blocks
+  // made with Enter are created straight in the backend). So a TODO / DOING / DONE
+  // typed on the page didn't reach the board until the page was opened again.
+  // While a canvas is open: refetch the page once its pending edits are saved,
+  // and again after every later content save. Never navigates: a refetch for a
+  // page the user has left is dropped (same guard as updateBlock's).
+  const canvasOpen = !!canvasMode;
+  useEffect(() => {
+    if (!canvasOpen) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const refetch = () => {
+      const token = navTokenRef.current;
+      const pageId = activePageIdRef.current;
+      if (!pageId) return;
+      api.getPageTree(pageId).then((tree) => {
+        if (cancelled || token !== navTokenRef.current || activePageIdRef.current !== pageId) return;
+        setActivePage(tree);
+      }).catch(() => {});
+    };
+    const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(refetch, 150); };
+    flushPendingEdits().catch(() => {}).finally(() => { if (!cancelled) refetch(); });
+    window.addEventListener("minotes-content-saved", later);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener("minotes-content-saved", later);
+    };
+  }, [canvasOpen]);
+
   // The board last open in the canvas: when the canvas closes, the page selects
   // its block so Enter starts a new block after it (a card can't take a caret).
   const lastBoardRef = useRef<string | null>(null);
