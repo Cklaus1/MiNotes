@@ -139,7 +139,7 @@ function renderThumbnail(canvas: HTMLCanvasElement, data: StoredWhiteboard | nul
     // Draw arrows
     for (const a of arrows) {
       ctx.strokeStyle = a.color || "#f38ba8";
-      ctx.lineWidth = Math.max(1, scale);
+      ctx.lineWidth = Math.max(1, (typeof a.width === "number" ? a.width : 2) * scale * 0.5);
       ctx.beginPath();
       ctx.moveTo(tx(a.x1), ty(a.y1));
       ctx.lineTo(tx(a.x2), ty(a.y2));

@@ -4,6 +4,15 @@ All notable changes to MiNotes are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+- Click a block's drag handle (⠿) to select it; Delete or Backspace then removes the block. Delete in an empty block removes it.
+- TODO / DOING / DONE use one colour set everywhere (page, kanban, Tasks view, mind map, backlinks): TODO blue, DOING yellow, DONE green.
+
+### Fixed
+- After closing a whiteboard its block is selected, so Enter starts a new block after it; clicking below the last block also adds one.
+- Tasks typed on a page show on its kanban board right away, without reopening the page.
+- The whiteboard Width buttons (S / M / L) work for pen strokes and arrows.
+
 ## [0.1.0] - unreleased
 
 First public release: desktop installers for Windows and Linux (unsigned at first).

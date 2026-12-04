@@ -902,19 +902,22 @@ body {
   justify-content: center;
 }
 
+/* Task states share one palette everywhere (page pills, kanban, Tasks view,
+   mind map, backlinks): TODO = accent (blue), DOING = warning (yellow),
+   DONE = success (green). Theme tokens, so the light theme follows. */
 .todo-badge-todo {
-  background: #f9e2af;
-  color: #1e1e2e;
+  background: var(--accent);
+  color: var(--bg-primary);
 }
 
 .todo-badge-doing {
-  background: #89b4fa;
-  color: #1e1e2e;
+  background: var(--warning);
+  color: var(--bg-primary);
 }
 
 .todo-badge-done {
-  background: #a6e3a1;
-  color: #1e1e2e;
+  background: var(--success);
+  color: var(--bg-primary);
 }
 
 /* Room between a badge and the text after it (editor/todoKeyword.ts wraps the
@@ -968,6 +971,17 @@ body {
 
 .block-drag-handle:active {
   cursor: grabbing;
+}
+
+/* A selected block shows its handle (click it to select; Delete removes the block). */
+.block.selected > .block-drag-handle {
+  opacity: 1;
+}
+
+/* Below the last block: a click starts a new block (e.g. after a whiteboard card). */
+.page-tail {
+  min-height: 72px;
+  cursor: text;
 }
 
 .block.dragging {
@@ -1332,11 +1346,11 @@ body {
   font-weight: 700;
   line-height: 16px;
   vertical-align: 1px;
-  color: #1e1e2e;
-  background: #f9e2af;
+  color: var(--bg-primary);
+  background: var(--accent);
 }
-.backlink-content .ProseMirror .todo-kw-doing { background: #89b4fa; }
-.backlink-content .ProseMirror .todo-kw-done { background: #a6e3a1; }
+.backlink-content .ProseMirror .todo-kw-doing { background: var(--warning); }
+.backlink-content .ProseMirror .todo-kw-done { background: var(--success); }
 .backlink-content > :first-child { margin-top: 0; }
 .backlink-content > :last-child { margin-bottom: 0; }
 .backlink-content h1, .backlink-content h2, .backlink-content h3, .backlink-content h4 {
@@ -4728,8 +4742,8 @@ body.theme-light { /* matches our light theme */ }
 .mm-node[data-depth="4"] { opacity: 0.7; font-size: 12px; }
 
 /* TODO states */
-.mm-node[data-todo="todo"] { border-left: 3px solid var(--warning); }
-.mm-node[data-todo="doing"] { border-left: 3px solid var(--accent); }
+.mm-node[data-todo="todo"] { border-left: 3px solid var(--accent); }
+.mm-node[data-todo="doing"] { border-left: 3px solid var(--warning); }
 .mm-node[data-todo="done"] { border-left: 3px solid var(--success); }
 
 .mm-node-content {
@@ -4743,8 +4757,8 @@ body.theme-light { /* matches our light theme */ }
   flex-shrink: 0;
 }
 .mm-check.done { color: var(--success); }
-.mm-check.doing { color: var(--accent); }
-.mm-check.todo { color: var(--warning); }
+.mm-check.doing { color: var(--warning); }
+.mm-check.todo { color: var(--accent); }
 
 .mm-strikethrough {
   text-decoration: line-through;

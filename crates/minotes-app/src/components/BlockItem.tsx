@@ -243,6 +243,10 @@ interface Props {
   onEnterBlank?: (blockId: string) => boolean;
   /** Backspace at the very start: a nested block outdents (true); else the merge runs. */
   onOutdentAtStart?: (blockId: string) => boolean;
+  /** Delete in an empty block: remove it (true when it did). */
+  onDeleteEmpty?: (blockId: string) => boolean;
+  /** A plain click on the drag handle: select this block (Delete / Backspace then remove it). */
+  onSelectBlock?: (blockId: string) => void;
   /** Ctrl+Z right after an indent / outdent from this block's editor. */
   onUndoMove?: (blockId: string) => Promise<boolean>;
   onEscape?: (blockId: string) => void;
@@ -297,7 +301,7 @@ function setBlockDragImage(e: React.DragEvent, blockEl: HTMLElement | null) {
 const BlockItem = forwardRef<BlockItemHandle, Props>(({
   block, depth = 0, hasChildren = false, isLastSibling = false, isOnActivePath = false, onFocusBlock, onBlurBlock, dataBlockId, selected = false, onUpdate, onDelete, onPageLinkClick,
   onBlockRefClick, onEnter, canEnter, onBackspaceAtStart, onArrowUp, onArrowDown, onPasteMultiline, onPasteBlocks,
-  onIndent, onOutdent, onEnterBlank, onOutdentAtStart, onUndoMove, onEscape, onDuplicate, onToggleCollapse, onSetCollapsed, onSetAllCollapsed, collapsed = false, hiddenCount = 0,
+  onIndent, onOutdent, onEnterBlank, onOutdentAtStart, onDeleteEmpty, onSelectBlock, onUndoMove, onEscape, onDuplicate, onToggleCollapse, onSetCollapsed, onSetAllCollapsed, collapsed = false, hiddenCount = 0,
   onZoomIn, onShiftClick, onOpenWhiteboard, onDragReorder, onInsertTemplate, onSaveAsTemplate,
 }, ref) => {
   const settings = getSettingsCached();
@@ -430,6 +434,7 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
     onOutdent: onOutdent ? () => onOutdent(block.id) : undefined,
     onEnterBlank: onEnterBlank ? () => onEnterBlank(block.id) : undefined,
     onOutdentAtStart: onOutdentAtStart ? () => onOutdentAtStart(block.id) : undefined,
+    onDeleteEmpty: onDeleteEmpty ? () => onDeleteEmpty(block.id) : undefined,
     onUndoMove: onUndoMove ? () => onUndoMove(block.id) : undefined,
     onEscape: onEscape ? () => onEscape(block.id) : undefined,
     onSetCollapsed: onSetCollapsed ? (c) => onSetCollapsed(block.id, c) : undefined,
@@ -759,7 +764,16 @@ const BlockItem = forwardRef<BlockItemHandle, Props>(({
             // After a drop elsewhere (or a cancelled drag) no block is being dragged.
             setTimeout(() => { draggingBlock.id = null; }, 0);
           }}
-          title="Drag to reorder"
+          onClick={(e) => {
+            // A click (not a drag) selects the block: Delete / Backspace remove it,
+            // Enter edits it (or starts a new block after a whiteboard / preview card).
+            if (!onSelectBlock) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.shiftKey && onShiftClick) onShiftClick(block.id);
+            else onSelectBlock(block.id);
+          }}
+          title="Drag to reorder · click to select"
         >
           ⠿
         </div>
