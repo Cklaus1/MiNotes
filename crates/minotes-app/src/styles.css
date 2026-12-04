@@ -970,6 +970,17 @@ body {
   cursor: grabbing;
 }
 
+/* A selected block shows its handle (click it to select; Delete removes the block). */
+.block.selected > .block-drag-handle {
+  opacity: 1;
+}
+
+/* Below the last block: a click starts a new block (e.g. after a whiteboard card). */
+.page-tail {
+  min-height: 72px;
+  cursor: text;
+}
+
 .block.dragging {
   opacity: 0.4;
 }

@@ -303,7 +303,17 @@ export default function App() {
   }, []);
   // A board belongs to the page it was opened from: once the canvas closes, the
   // Draw tab must not silently reopen it over another page.
-  useEffect(() => { if (!canvasMode) setWhiteboardId(null); }, [canvasMode]);
+  // The board last open in the canvas: when the canvas closes, the page selects
+  // its block so Enter starts a new block after it (a card can't take a caret).
+  const lastBoardRef = useRef<string | null>(null);
+  useEffect(() => { if (whiteboardId) lastBoardRef.current = whiteboardId; }, [whiteboardId]);
+  useEffect(() => {
+    if (canvasMode) return;
+    const wb = lastBoardRef.current;
+    lastBoardRef.current = null;
+    if (wb) window.dispatchEvent(new CustomEvent("minotes-board-closed", { detail: wb }));
+    setWhiteboardId(null);
+  }, [canvasMode]);
   useEffect(() => {
     const onSaved = (e: Event) => {
       const wbId = (e as CustomEvent).detail as string;
