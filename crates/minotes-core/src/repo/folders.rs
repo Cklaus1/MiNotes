@@ -81,6 +81,9 @@ impl Database {
             collapsed: false,
             created_at: now,
             updated_at: now,
+            linked_path: None,
+            linked_root_id: None,
+            linked_missing: false,
         };
 
         self.emit_event("folder.created", &folder.id, "folder", &folder, actor)?;
@@ -94,7 +97,11 @@ impl Database {
         )?;
         let mut rows = stmt.query(rusqlite::params![id.to_string()])?;
         match rows.next()? {
-            Some(row) => Ok(Some(row_to_folder(row)?)),
+            Some(row) => {
+                let mut f = row_to_folder(row)?;
+                self.hydrate_folder_link(&mut f)?;
+                Ok(Some(f))
+            }
             None => Ok(None),
         }
     }
@@ -240,14 +247,36 @@ impl Database {
 
     /// Build the full folder tree recursively.
     pub fn get_folder_tree(&self) -> Result<Vec<FolderTree>> {
-        self.build_tree(None)
+        let linked_roots = self.linked_folder_map()?;
+        self.build_tree(None, &linked_roots, None)
     }
 
-    fn build_tree(&self, parent_id: Option<&Uuid>) -> Result<Vec<FolderTree>> {
+    fn build_tree(
+        &self,
+        parent_id: Option<&Uuid>,
+        linked_roots: &std::collections::HashMap<Uuid, String>,
+        inherited: Option<(Uuid, std::path::PathBuf, bool)>,
+    ) -> Result<Vec<FolderTree>> {
         let folders = self.list_folders(parent_id)?;
         let mut tree = Vec::new();
-        for folder in folders {
-            let children = self.build_tree(Some(&folder.id))?;
+        for mut folder in folders {
+            let link_ctx = if let Some(disk_path) = linked_roots.get(&folder.id) {
+                let p = std::path::PathBuf::from(disk_path);
+                let missing = !p.is_dir();
+                folder.linked_path = Some(disk_path.clone());
+                folder.linked_root_id = Some(folder.id);
+                folder.linked_missing = missing;
+                Some((folder.id, p, missing))
+            } else if let Some((root_id, ref parent_path, missing)) = inherited {
+                let sub = parent_path.join(&folder.name);
+                folder.linked_path = Some(sub.display().to_string());
+                folder.linked_root_id = Some(root_id);
+                folder.linked_missing = missing || !sub.is_dir();
+                Some((root_id, sub, folder.linked_missing))
+            } else {
+                None
+            };
+            let children = self.build_tree(Some(&folder.id), linked_roots, link_ctx)?;
             let pages = self.get_pages_in_folder(Some(&folder.id))?;
             tree.push(FolderTree {
                 folder,
@@ -256,6 +285,48 @@ impl Database {
             });
         }
         Ok(tree)
+    }
+
+    fn hydrate_folder_link(&self, folder: &mut Folder) -> Result<()> {
+        let linked_roots = self.linked_folder_map()?;
+        if linked_roots.is_empty() {
+            return Ok(());
+        }
+        if let Some(p) = linked_roots.get(&folder.id) {
+            folder.linked_path = Some(p.clone());
+            folder.linked_root_id = Some(folder.id);
+            folder.linked_missing = !std::path::Path::new(p).is_dir();
+            return Ok(());
+        }
+        // Walk ancestors (cycle-safe, max depth 64) to see if inside a linked root.
+        let mut chain = vec![folder.name.clone()];
+        let mut cur_parent = folder.parent_id;
+        for _ in 0..64 {
+            let Some(pid) = cur_parent else { break };
+            if let Some(root_path) = linked_roots.get(&pid) {
+                let mut full = std::path::PathBuf::from(root_path);
+                for seg in chain.iter().rev() {
+                    full.push(seg);
+                }
+                folder.linked_path = Some(full.display().to_string());
+                folder.linked_root_id = Some(pid);
+                folder.linked_missing = !full.is_dir();
+                return Ok(());
+            }
+            let row: std::result::Result<(String, Option<String>), _> = self.conn.query_row(
+                "SELECT name, parent_id FROM folders WHERE id = ?1",
+                rusqlite::params![pid.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            );
+            match row {
+                Ok((name, next_parent)) => {
+                    chain.push(name);
+                    cur_parent = next_parent.and_then(|s| Uuid::parse_str(&s).ok());
+                }
+                Err(_) => break,
+            }
+        }
+        Ok(())
     }
 }
 
@@ -283,6 +354,9 @@ fn row_to_folder_sqlite(row: &rusqlite::Row<'_>) -> rusqlite::Result<Folder> {
         updated_at: chrono::DateTime::parse_from_rfc3339(&updated_str)
             .map(|dt| dt.with_timezone(&chrono::Utc))
             .unwrap_or_else(|_| chrono::Utc::now()),
+        linked_path: None,
+        linked_root_id: None,
+        linked_missing: false,
     })
 }
 

@@ -341,6 +341,12 @@ export interface Folder {
   color?: string;
   position: number;
   collapsed: boolean;
+  /** Absolute disk path when this folder (or an ancestor) is a linked external folder. */
+  linked_path?: string;
+  /** Root linked folder id when this folder is a linked root or nested inside one. */
+  linked_root_id?: string;
+  /** True when this linked folder's disk path does not currently exist. */
+  linked_missing?: boolean;
 }
 
 export interface FolderTree {
@@ -351,6 +357,9 @@ export interface FolderTree {
   color?: string;
   position: number;
   collapsed: boolean;
+  linked_path?: string;
+  linked_root_id?: string;
+  linked_missing?: boolean;
   children: FolderTree[];
   pages: Page[];
 }
@@ -358,6 +367,29 @@ export interface FolderTree {
 export interface FolderTreeRoot {
   folders: FolderTree[];
   root_pages: Page[];
+}
+
+export interface LinkedFolderInfo {
+  folder_id: string;
+  name: string;
+  parent_id?: string;
+  disk_path: string;
+  created_at: string;
+  last_synced?: string;
+  exists: boolean;
+  page_count: number;
+}
+
+export interface LinkedSyncReport {
+  outside: OutsideReport;
+  files_written: number;
+  files_deleted: number;
+  folders_missing: string[];
+}
+
+export interface LinkFolderResult {
+  folder: Folder;
+  report: LinkedSyncReport;
 }
 
 export const getFolderTree = () =>
@@ -384,6 +416,32 @@ export const renameFolder = (id: string, newName: string) =>
 
 export const updateFolderAppearance = (id: string, icon?: string, color?: string) =>
   invoke<Folder>("update_folder_appearance", { id, icon: icon ?? null, color: color ?? null });
+
+// Linked external folders
+export const linkFolder = (path: string, parentId?: string, displayName?: string) =>
+  invoke<LinkFolderResult>("link_folder", {
+    path,
+    parentId: parentId ?? null,
+    displayName: displayName ?? null,
+  });
+
+export const unlinkFolder = (folderId: string) =>
+  invoke<number>("unlink_folder", { folderId });
+
+export const listLinkedFolders = () =>
+  invoke<LinkedFolderInfo[]>("list_linked_folders");
+
+export const getLinkedFilePath = (pageId: string) =>
+  invoke<string | null>("get_linked_file_path", { pageId });
+
+export const syncLinkedFolder = (folderId?: string) =>
+  invoke<LinkedSyncReport>("sync_linked_folder", { folderId: folderId ?? null });
+
+export const openLinkedFolder = (folderId: string) =>
+  invoke<void>("open_linked_folder", { folderId });
+
+export const revealLinkedFile = (pageId: string) =>
+  invoke<void>("reveal_linked_file", { pageId });
 
 // Properties
 export const setProperty = (

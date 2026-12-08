@@ -607,6 +607,24 @@ impl Database {
                      key        TEXT PRIMARY KEY,
                      value      TEXT NOT NULL,
                      updated_at TEXT NOT NULL);"),
+            // v6: linked (mounted) external folders — keeps disk folders in place
+            // with clean plain Markdown and tracks path ↔ page mappings & hashes in SQLite.
+            (6, "CREATE TABLE IF NOT EXISTS linked_folders (
+                     folder_id   TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+                     disk_path   TEXT NOT NULL UNIQUE,
+                     created_at  TEXT NOT NULL,
+                     last_synced TEXT
+                 );
+                 CREATE TABLE IF NOT EXISTS linked_files (
+                     page_id         TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                     linked_root_id  TEXT NOT NULL REFERENCES linked_folders(folder_id) ON DELETE CASCADE,
+                     rel_path        TEXT NOT NULL,
+                     file_hash       TEXT NOT NULL,
+                     page_fp         TEXT NOT NULL,
+                     raw_frontmatter TEXT,
+                     UNIQUE(linked_root_id, rel_path)
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_linked_files_root ON linked_files(linked_root_id);"),
         ];
 
         let current: i64 = self

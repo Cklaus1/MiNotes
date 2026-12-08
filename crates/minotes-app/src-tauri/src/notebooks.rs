@@ -165,6 +165,8 @@ pub enum MirrorMsg {
     Full,
     /// Files in the mirror changed (paths relative to it): import outside edits.
     Outside(Vec<PathBuf>),
+    /// Files in a linked external folder changed (or `None` to sync all linked folders).
+    LinkedSync(Option<uuid::Uuid>),
 }
 
 pub struct MirrorWorker {
@@ -369,13 +371,23 @@ pub fn start_mirror_worker(app: &AppHandle) -> MirrorWorker {
                     outside_pass(&handle, paths);
                     continue;
                 }
+                Some(MirrorMsg::LinkedSync(root_id)) => {
+                    crate::linked_commands::sync_linked_pass(&handle, root_id);
+                    continue;
+                }
                 None => {}
             }
             let now = Instant::now();
             if due.map(|t| t <= now).unwrap_or(false) {
                 due = None;
                 first_pending = None;
-                let res = mirror_pass(&handle, std::mem::take(&mut full));
+                let was_full = std::mem::take(&mut full);
+                let res = mirror_pass(&handle, was_full);
+                // Sync linked external folders too (even when regular notebook mirror is off).
+                crate::linked_commands::sync_linked_pass(&handle, None);
+                if was_full {
+                    crate::linked_commands::refresh_watch(&handle);
+                }
                 match res {
                     Ok(_) => {
                         set_pending(&handle, false);
@@ -662,9 +674,12 @@ pub fn switch_to(app: &AppHandle, state: &AppState, nb: Notebook, force: bool) -
         // sync is busy in that folder (its next open does a full pass anyway).
         // Never for a notebook without a mirror: an encrypted one must not get a
         // plaintext copy (found by desktop journey D13's leak scan).
-        if !old_ro && old.key != nb.key && old.mirror_enabled() {
+        if !old_ro && old.key != nb.key {
             if let (Ok(_fs), Some(open)) = (FS_LOCK.try_lock(), db.as_ref()) {
-                let _ = mirror::run(open, &MirrorTarget::for_notebook(&old), false);
+                if old.mirror_enabled() {
+                    let _ = mirror::run(open, &MirrorTarget::for_notebook(&old), false);
+                }
+                let _ = minotes_core::linked::sync_all_linked_folders(open);
             }
         }
         *db = new_db;
@@ -714,6 +729,7 @@ pub fn shutdown(app: &AppHandle) {
     if s.notebook.mirror_enabled() {
         let _ = mirror::run(&db, &MirrorTarget::for_notebook(&s.notebook), false);
     }
+    let _ = minotes_core::linked::sync_all_linked_folders(&db);
     let _ = notebook::checkpoint(&db);
     notebook::release_lock(&s.notebook.lock_path());
 }

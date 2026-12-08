@@ -11,6 +11,7 @@ pub mod git_cmd;
 pub mod import;
 // ── End import ──
 pub mod keychain;
+pub mod linked;
 pub mod links;
 pub mod mirror;
 pub mod models;

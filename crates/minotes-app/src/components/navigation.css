@@ -378,3 +378,63 @@ button.sidebar-system-item {
 .xnb-link.xnb-missing.xnb-actionable[data-xnb-action="create"]::after {
   content: " · not found — create";
 }
+
+/* ── Linked external folders ── */
+.sidebar-project-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-right: 10px;
+}
+.sidebar-project-actions-row .sidebar-new-project {
+  flex: 1 1 auto;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  min-block-size: 26px;
+}
+.sidebar-link-folder-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  min-block-size: 24px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sidebar-link-folder-btn:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+.sidebar-link-folder-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.folder-linked-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  color: var(--text-muted);
+  vertical-align: middle;
+}
+.folder-linked-badge.folder-linked-missing {
+  color: var(--warning);
+}
+.folder-settings-linked-path {
+  display: block;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
