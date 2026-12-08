@@ -13,6 +13,7 @@ use tauri::State;
 
 mod notebook_transfer;
 mod notebooks;
+mod linked_commands;
 mod cross_notebook;
 mod platform;
 mod security;
@@ -1352,9 +1353,10 @@ fn archived_count(state: State<'_, AppState>) -> Result<u32, String> {
 
 #[tauri::command]
 fn trash_page(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let db = state.db_guard()?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
-    db.trash_page(&uuid).map_err(|e| e.to_string())
+    let _fs = minotes_core::mirror::FS_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let db = state.db_guard()?;
+    db.trash_linked_page(&uuid).map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1366,12 +1368,13 @@ fn trash_folder(state: State<'_, AppState>, id: String) -> Result<u32, String> {
 
 #[tauri::command]
 fn restore_from_trash(state: State<'_, AppState>, id: String, item_type: String) -> Result<(), String> {
-    let db = state.db_guard()?;
     let uuid = uuid::Uuid::parse_str(&id).map_err(|e| e.to_string())?;
+    let _fs = minotes_core::mirror::FS_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let db = state.db_guard()?;
     if item_type == "folder" {
         db.restore_folder(&uuid).map_err(|e| e.to_string())
     } else {
-        db.restore_page(&uuid).map_err(|e| e.to_string())
+        db.restore_linked_page(&uuid).map(|_| ()).map_err(|e| e.to_string())
     }
 }
 
@@ -1687,6 +1690,8 @@ pub fn run() {
             let watch = notebooks::start_db_watch(&handle);
             watch.watch(&startup_db_path);
             app.manage(watch);
+            let linked_watch = linked_commands::start_linked_watch(&handle);
+            app.manage(linked_watch);
             let worker = notebooks::start_mirror_worker(&handle);
             // A full pass at startup: the copy is current from the first second.
             worker.send(notebooks::MirrorMsg::Full);
@@ -1906,6 +1911,15 @@ pub fn run() {
             import_commands::import_undo_preview,
             import_commands::import_runs,
             // ── End import ──
+            // ── Linked folders ──
+            linked_commands::link_folder,
+            linked_commands::unlink_folder,
+            linked_commands::list_linked_folders,
+            linked_commands::get_linked_file_path,
+            linked_commands::sync_linked_folder,
+            linked_commands::open_linked_folder,
+            linked_commands::reveal_linked_file,
+            // ── End linked folders ──
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

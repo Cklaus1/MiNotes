@@ -33,6 +33,7 @@ import { isOnboardingComplete, markOnboardingComplete, TUTORIAL_BLOCKS } from ".
 import { executeUndo } from "./lib/undoManager";
 import { undoStack } from "./lib/undoStack";
 import { showToast, showUndoToast } from "./lib/toast";
+import { confirmDialog } from "./lib/confirm";
 import { plural } from "./lib/confirm";
 import { installBrokenImageHints } from "./lib/brokenImages";
 import { installRemoteImages } from "./lib/remoteImages";
@@ -533,6 +534,17 @@ export default function App() {
   const deletePage = useCallback(async (id: string, title?: string) => {
     const wasOpen = activePageIdRef.current === id;
     const label = title ?? (wasOpen ? activePage?.page.title : undefined) ?? "Page";
+    // Linked folder pages live on disk: confirm before deleting the .md file.
+    const linkedPath = await api.getLinkedFilePath(id).catch(() => null);
+    if (linkedPath) {
+      const ok = await confirmDialog({
+        title: `Delete linked file “${label}”?`,
+        message: `This will move “${label}” to Trash and delete ${linkedPath} from disk. Restoring it from Trash will write the file back.`,
+        confirmLabel: "Delete file",
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       await api.trashPage(id); // explicit soft delete (the mock's delete_page is a hard delete)
     } catch (e) {

@@ -421,12 +421,17 @@ impl Database {
         let mut taken: HashMap<PathBuf, HashSet<String>> = HashMap::new();
         // ── Import / attachments: the root `_attachments/` dir is not a folder ──
         taken.entry(PathBuf::new()).or_default().insert(crate::repo::attachments::MIRROR_DIR.to_lowercase());
+        // Linked folders live at their own paths on disk and are never duplicated
+        // into the notebook's regular markdown mirror or git sync.
+        let linked_folders = self.linked_subtree_folder_ids()?;
+        let linked_pages = self.linked_page_ids()?;
         let mut folder_map: HashMap<Uuid, PathBuf> = HashMap::new();
         let mut folders = Vec::new();
-        self.plan_folder_dirs(Path::new(""), None, &mut taken, &mut folder_map, &mut folders, 0)?;
+        self.plan_folder_dirs(Path::new(""), None, &linked_folders, &mut taken, &mut folder_map, &mut folders, 0)?;
         let folder_dirs = folders.iter().map(|(_, d): &(crate::models::Folder, PathBuf)| d.clone()).collect();
 
         let mut pages = self.list_pages(Some(1_000_000))?;
+        pages.retain(|p| !linked_pages.contains(&p.id));
         pages.sort_by_key(|p| p.id);
         let mut out = Vec::with_capacity(pages.len());
         for page in pages {
@@ -445,7 +450,9 @@ impl Database {
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         for r in rows {
             if let Ok(id) = Uuid::parse_str(&r?) {
-                archived_ids.insert(id);
+                if !linked_pages.contains(&id) {
+                    archived_ids.insert(id);
+                }
             }
         }
         Ok(ExportPlan { folder_dirs, folders, pages: out, archived_ids })
@@ -455,6 +462,7 @@ impl Database {
         &self,
         base: &Path,
         parent_id: Option<&Uuid>,
+        skip_folders: &HashSet<Uuid>,
         taken: &mut HashMap<PathBuf, HashSet<String>>,
         map: &mut HashMap<Uuid, PathBuf>,
         dirs: &mut Vec<(crate::models::Folder, PathBuf)>,
@@ -466,12 +474,15 @@ impl Database {
         let mut folders = self.list_folders(parent_id)?;
         folders.sort_by_key(|f| f.id);
         for folder in &folders {
+            if skip_folders.contains(&folder.id) {
+                continue;
+            }
             let set = taken.entry(base.to_path_buf()).or_default();
             let name = unique_name(&sanitize_component(&folder.name), "", &folder.id, set);
             let dir_path = base.join(&name);
             map.insert(folder.id, dir_path.clone());
             dirs.push((folder.clone(), dir_path.clone()));
-            self.plan_folder_dirs(&dir_path, Some(&folder.id), taken, map, dirs, depth + 1)?;
+            self.plan_folder_dirs(&dir_path, Some(&folder.id), skip_folders, taken, map, dirs, depth + 1)?;
         }
         Ok(())
     }
