@@ -947,7 +947,7 @@ function DraggablePage({
     <>
     <div
       ref={rowRef}
-      className={`page-item ${activePage?.id === page.id ? "active" : ""} ${ctxMenu ? "menu-open" : ""} ${dropPos === "above" ? "drop-above" : ""} ${dropPos === "below" ? "drop-below" : ""}`}
+      className={`page-item ${activePage?.id === page.id ? "active" : ""} ${isLinkedFolder ? "page-item-linked" : ""} ${ctxMenu ? "menu-open" : ""} ${dropPos === "above" ? "drop-above" : ""} ${dropPos === "below" ? "drop-below" : ""}`}
       style={{ paddingLeft: 16 + depth * 16 }}
       tabIndex={renaming ? -1 : 0}
       role="link"
@@ -1053,7 +1053,14 @@ function DraggablePage({
           onClick={e => e.stopPropagation()}
         />
       ) : (
-        <span>{displayIcon(page)} {displayTitle(page, isLinkedFolder)}</span>
+        <span>
+          {isLinkedFolder && !page.icon && (
+            <span className="page-linked-icon" aria-hidden="true">
+              <Icon name="file" size={12} />
+            </span>
+          )}
+          {displayIcon(page)} {displayTitle(page, isLinkedFolder)}
+        </span>
       )}
       {/* ⋮ more button — shown on hover, on keyboard focus and for the open page */}
       <button
@@ -1401,7 +1408,7 @@ function FolderItem({
   return (
     <>
       <div
-        className={`folder-item ${dragOver ? "drop-target" : ""}`}
+        className={`folder-item ${isLinked ? "folder-item-linked" : ""} ${isLinkedRoot ? "folder-item-linked-root" : ""} ${dragOver ? "drop-target" : ""}`}
         style={{ paddingLeft: 16 + depth * 16 }}
         data-folder-id={folder.id}
         role="button"
@@ -1648,7 +1655,10 @@ function FolderItem({
         </div>
       )}
       {/* Animated expand/collapse; subprojects first, then pages */}
-      <div className={`folder-children ${isExpanded ? "folder-children-expanded" : ""}`}>
+      <div
+        className={`folder-children ${isExpanded ? "folder-children-expanded" : ""} ${isLinkedRoot ? "folder-children-linked" : ""}`}
+        style={isLinkedRoot ? ({ "--linked-guide-left": `${21 + depth * 16}px` } as React.CSSProperties) : undefined}
+      >
         <div className="folder-children-inner">
           {folder.children.map(child => (
             <FolderItem
