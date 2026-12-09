@@ -8,7 +8,7 @@ import * as api from "./api";
 import type { CanvasModeType } from "../components/CanvasMode";
 import { useCommands, type AppCommand, type PickItem } from "./commands";
 import { goBack, goForward, canGoBack, canGoForward } from "./navHistory";
-import { toggleTheme } from "./theme";
+import { getTheme, listThemes, setTheme, toggleTheme } from "./theme";
 import { askNewPage } from "./newPage";
 import { OPEN_SHORTCUTS_EVENT } from "./shortcuts";
 import { openImport } from "./importPicks";
@@ -251,6 +251,23 @@ export function useAppCommands(d: AppCommandDeps): void {
       { id: "settings", label: "Settings", shortcut: "Ctrl+,", keywords: "preferences options", run: () => d.setOpenPanel("settings") },
       { id: "shortcuts", label: "Keyboard Shortcuts", shortcut: "Ctrl+/", keywords: "keys help", run: () => { window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT)); } },
       { id: "toggle-theme", label: "Toggle Theme", shortcut: "Ctrl+Shift+T", keywords: "dark light", run: () => toggleTheme() },
+      {
+        id: "switch-theme",
+        label: "Switch Theme…",
+        keywords: "dark light light2 macos custom appearance colors",
+        pick: {
+          placeholder: "Choose a theme…",
+          items: () => {
+            const active = getTheme();
+            return listThemes().map(t => ({
+              id: t.id,
+              label: t.name,
+              detail: t.id === active ? "active" : t.builtin ? t.base : `custom · ${t.base}`,
+            }));
+          },
+          onPick: (item) => { setTheme(item.id); },
+        },
+      },
       { id: "toggle-sidebar", label: "Show/Hide Sidebar", shortcut: "Ctrl+Shift+\\", keywords: "toggle collapse", run: () => d.toggleSidebar() },
       { id: "toggle-right-sidebar", label: "Show/Hide Right Sidebar", shortcut: "Ctrl+\\", keywords: "toggle", run: () => d.toggleRightSidebar() },
       {
