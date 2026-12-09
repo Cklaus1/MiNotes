@@ -322,6 +322,111 @@ export function duplicateTheme(sourceId: string, newName?: string): ThemeDefinit
   });
 }
 
+export const THEME_FILE_VERSION = 1;
+export const MAX_THEME_FILE_BYTES = 256 * 1024;
+
+export interface ThemeExportFile {
+  version: number;
+  name: string;
+  base: BaseColorScheme;
+  tokens: ThemeTokens;
+  extraCss?: string;
+}
+
+export interface ParsedThemeImport {
+  name: string;
+  base: BaseColorScheme;
+  tokens: ThemeTokens;
+  extraCss?: string;
+}
+
+/** Serialize any built-in or custom theme as a portable `.minotes-theme.json` string. */
+export function exportThemeJson(theme: ThemeDefinition): string {
+  const payload: ThemeExportFile = {
+    version: THEME_FILE_VERSION,
+    name: theme.name,
+    base: theme.base,
+    tokens: { ...theme.tokens },
+    ...(theme.extraCss?.trim() ? { extraCss: theme.extraCss.trim() } : {}),
+  };
+  return JSON.stringify(payload, null, 2) + "\n";
+}
+
+/** Parse and strictly validate a `.minotes-theme.json` payload before importing. */
+export function parseThemeImport(rawText: string): ParsedThemeImport {
+  if (rawText.length > MAX_THEME_FILE_BYTES) {
+    throw new Error("Theme file is too large (max 256 KB).");
+  }
+  let raw: any;
+  try {
+    raw = JSON.parse(rawText);
+  } catch {
+    throw new Error("Theme file is not valid JSON.");
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Theme file must contain a JSON object.");
+  }
+  if (raw.version !== undefined && raw.version !== THEME_FILE_VERSION) {
+    throw new Error(`Unsupported theme file version: ${String(raw.version)}.`);
+  }
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  if (!name) {
+    throw new Error("Theme file is missing a theme name.");
+  }
+  if (name.length > 80) {
+    throw new Error("Theme name is too long (max 80 characters).");
+  }
+  if (raw.base !== "light" && raw.base !== "dark") {
+    throw new Error("Theme file must specify base as \"light\" or \"dark\".");
+  }
+  if (!raw.tokens || typeof raw.tokens !== "object" || Array.isArray(raw.tokens)) {
+    throw new Error("Theme file is missing a tokens object.");
+  }
+
+  const fallback = defaultTokensFor(raw.base);
+  const tokens: ThemeTokens = { ...fallback };
+  let validCount = 0;
+  for (const key of THEME_TOKEN_KEYS) {
+    if (raw.tokens[key] === undefined) continue;
+    const val = typeof raw.tokens[key] === "string" ? raw.tokens[key].trim() : "";
+    if (!HEX_COLOR_RE.test(val)) {
+      throw new Error(`Invalid color value for ${key}: "${String(raw.tokens[key])}". Use hex like #ffffff.`);
+    }
+    tokens[key] = val;
+    validCount += 1;
+  }
+  if (validCount === 0) {
+    throw new Error("Theme file does not contain any valid MiNotes color tokens.");
+  }
+
+  let extraCss: string | undefined;
+  if (raw.extraCss !== undefined && raw.extraCss !== null) {
+    if (typeof raw.extraCss !== "string") {
+      throw new Error("extraCss must be a string.");
+    }
+    if (raw.extraCss.trim()) extraCss = raw.extraCss.trim();
+  }
+
+  return { name, base: raw.base, tokens, ...(extraCss ? { extraCss } : {}) };
+}
+
+/** Save a validated imported theme, auto-numbering its name if one already exists. */
+export function importCustomTheme(parsed: ParsedThemeImport): ThemeDefinition {
+  const allNames = new Set(listThemes().map((t) => t.name.toLowerCase()));
+  let name = parsed.name;
+  if (allNames.has(name.toLowerCase())) {
+    let n = 2;
+    while (allNames.has(`${parsed.name} (${n})`.toLowerCase())) n += 1;
+    name = `${parsed.name} (${n})`;
+  }
+  return saveCustomTheme({
+    name,
+    base: parsed.base,
+    tokens: parsed.tokens,
+    extraCss: parsed.extraCss,
+  });
+}
+
 /** Delete a custom theme. If it was active, switches to its base built-in theme. */
 export function deleteCustomTheme(id: string): boolean {
   if (BUILTIN_THEMES.some((b) => b.id === id)) return false;
