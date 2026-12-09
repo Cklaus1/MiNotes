@@ -85,6 +85,71 @@
   color: var(--accent);
 }
 
+/* Ubuntu Light (Yaru): stock Ubuntu 24.04–26.04 GTK4/Libadwaita light look —
+   pure white canvas, warm #f2f2f2 sidebar, charcoal text, and iconic Ubuntu
+   orange (#e95420) sidebar folder icons. */
+[data-theme-id="ubuntu-light"] {
+  --bg-primary: #ffffff;
+  --bg-secondary: #f2f2f2;
+  --bg-surface: #e4e4e4;
+  --text-primary: #2d2d2d;
+  --text-secondary: #525252;
+  --text-muted: #5c5c5c;
+  --accent: #b33a0f;
+  --accent-hover: #942f0b;
+  --border: #d4d4d4;
+  --success: #0e7420;
+  --warning: #8a5200;
+  --danger: #ba1b26;
+  color-scheme: light;
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme-id="ubuntu-light"] .sidebar .folder-item,
+[data-theme-id="ubuntu-light"] .sidebar .page-item {
+  color: var(--text-primary);
+}
+[data-theme-id="ubuntu-light"] .sidebar .folder-name:not([style*="color"]) > .ui-icon,
+[data-theme-id="ubuntu-light"] .sidebar .folder-name:not([style*="color"]) > .folder-name-icon > .ui-icon {
+  color: #e95420;
+}
+[data-theme-id="ubuntu-light"] .sidebar .page-item.active,
+[data-theme-id="ubuntu-light"] .sidebar .sidebar-system-item.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+/* Ubuntu Dark (Yaru): stock Ubuntu warm jet-charcoal dark theme with Yaru
+   orange folder icons and accents. */
+[data-theme-id="ubuntu-dark"] {
+  --bg-primary: #242424;
+  --bg-secondary: #2c2c2c;
+  --bg-surface: #3a3a3a;
+  --text-primary: #f7f7f7;
+  --text-secondary: #d0d0d0;
+  --text-muted: #b3b3b3;
+  --accent: #fa8a61;
+  --accent-hover: #ffa17d;
+  --border: #444444;
+  --success: #57c96d;
+  --warning: #f5b841;
+  --danger: #ff858c;
+  color-scheme: dark;
+  --check-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23242424' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme-id="ubuntu-dark"] .sidebar .folder-name:not([style*="color"]) > .ui-icon,
+[data-theme-id="ubuntu-dark"] .sidebar .folder-name:not([style*="color"]) > .folder-name-icon > .ui-icon {
+  color: var(--accent);
+}
+[data-theme-id="ubuntu-dark"] .sidebar .page-item.active,
+[data-theme-id="ubuntu-dark"] .sidebar .sidebar-system-item.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
 :root {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   font-size: 14px;

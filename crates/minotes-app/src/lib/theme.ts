@@ -120,6 +120,53 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--danger": "#be1622",
     },
   },
+  {
+    // Stock Ubuntu Yaru Light (Ubuntu 24.04–26.04 GTK4/Libadwaita): pure white
+    // view canvas (#ffffff), warm light sidebar (#f2f2f2), deep charcoal text
+    // (#2d2d2d), and Yaru orange accents (#b33a0f for WCAG AA text; iconic
+    // #e95420 on sidebar folder icons).
+    id: "ubuntu-light",
+    name: "Ubuntu Light (Yaru)",
+    base: "light",
+    builtin: true,
+    tokens: {
+      "--bg-primary": "#ffffff",
+      "--bg-secondary": "#f2f2f2",
+      "--bg-surface": "#e4e4e4",
+      "--text-primary": "#2d2d2d",
+      "--text-secondary": "#525252",
+      "--text-muted": "#5c5c5c",
+      "--accent": "#b33a0f",
+      "--accent-hover": "#942f0b",
+      "--border": "#d4d4d4",
+      "--success": "#0e7420",
+      "--warning": "#8a5200",
+      "--danger": "#ba1b26",
+    },
+  },
+  {
+    // Stock Ubuntu Yaru Dark (Ubuntu 24.04–26.04 GTK4/Libadwaita): warm jet
+    // charcoal surfaces (#242424 / #2c2c2c / #3a3a3a), crisp white text
+    // (#f7f7f7), and luminous Ubuntu Yaru orange accents.
+    id: "ubuntu-dark",
+    name: "Ubuntu Dark (Yaru)",
+    base: "dark",
+    builtin: true,
+    tokens: {
+      "--bg-primary": "#242424",
+      "--bg-secondary": "#2c2c2c",
+      "--bg-surface": "#3a3a3a",
+      "--text-primary": "#f7f7f7",
+      "--text-secondary": "#d0d0d0",
+      "--text-muted": "#b3b3b3",
+      "--accent": "#fa8a61",
+      "--accent-hover": "#ffa17d",
+      "--border": "#444444",
+      "--success": "#57c96d",
+      "--warning": "#f5b841",
+      "--danger": "#ff858c",
+    },
+  },
 ];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
