@@ -91,7 +91,9 @@ function ActiveBlockEditor({ bridge, options, onTableAction }: {
   );
 }
 
-const TASK_CHECKBOX = 'li[data-type="taskItem"] > label > input[type="checkbox"]';
+// TipTap's TaskItem node view doesn't put data-type on the <li> (only its list does).
+const TASK_LABEL = 'ul[data-type="taskList"] > li > label';
+const TASK_CHECKBOX = `${TASK_LABEL} > input[type="checkbox"]`;
 
 /**
  * A block that is not being edited: the DOM its editor would render (same
@@ -159,7 +161,7 @@ function StaticBlockContent({ content, onPageLinkClick, onBlockRefClick, onToggl
       return;
     }
     if (e.shiftKey) return; // the block's shift-click (range selection)
-    const box = t.closest('li[data-type="taskItem"] > label') as HTMLElement | null;
+    const box = t.closest(TASK_LABEL) as HTMLElement | null;
     if (box && ref.current) {
       e.preventDefault();
       e.stopPropagation();
