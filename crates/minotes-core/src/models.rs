@@ -32,6 +32,15 @@ pub struct Folder {
     pub collapsed: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Absolute disk path when this folder (or an ancestor) is a linked external folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_path: Option<String>,
+    /// Root linked folder id when this folder is a linked root or nested inside one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_root_id: Option<Uuid>,
+    /// True when this is a linked folder whose disk path does not currently exist.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked_missing: bool,
 }
 
 /// Folder with its children (for tree rendering).

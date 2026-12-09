@@ -58,6 +58,9 @@ interface MockFolder {
   updated_at: string;
 }
 
+const linkedFolders: Map<string, { disk_path: string; created_at: string; last_synced: string }> = new Map();
+const linkedFiles: Map<string, { root_id: string; rel_path: string }> = new Map();
+
 const pages: Map<string, Page> = new Map();
 const blocks: Map<string, Block> = new Map();
 const properties: Map<string, Property[]> = new Map();
@@ -1110,17 +1113,29 @@ const handlers: Record<string, (args: any) => any> = {
     const rootPages = Array.from(pages.values())
       .filter(p => !p.folder_id && visiblePage(p))
       .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
-    const buildTree = (parentId?: string): any[] => {
+    const buildTree = (
+      parentId?: string,
+      inherited?: { rootId: string; path: string },
+    ): any[] => {
       return Array.from(folders.values())
         .filter(f => (f.parent_id ?? undefined) === parentId && !trashedFolders.has(f.id) && !archivedFolders.has(f.id))
         .sort((a, b) => a.position - b.position)
-        .map(f => ({
-          ...f,
-          children: buildTree(f.id),
-          pages: Array.from(pages.values())
-            .filter(p => p.folder_id === f.id && visiblePage(p))
-            .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title)),
-        }));
+        .map(f => {
+          const ownLink = linkedFolders.get(f.id);
+          const linkCtx = ownLink
+            ? { rootId: f.id, path: ownLink.disk_path }
+            : inherited
+              ? { rootId: inherited.rootId, path: `${inherited.path.replace(/\/+$/, "")}/${f.name}` }
+              : undefined;
+          return {
+            ...f,
+            ...(linkCtx ? { linked_path: linkCtx.path, linked_root_id: linkCtx.rootId } : {}),
+            children: buildTree(f.id, linkCtx),
+            pages: Array.from(pages.values())
+              .filter(p => p.folder_id === f.id && visiblePage(p))
+              .sort((a, b) => a.position - b.position || a.title.localeCompare(b.title)),
+          };
+        });
     };
     return { folders: buildTree(undefined), root_pages: rootPages } as FolderTreeRoot;
   },
@@ -1637,6 +1652,147 @@ const handlers: Record<string, (args: any) => any> = {
     return p && !folderHiddenBy(p.folder_id, archivedFolders);
   }).length,
 
+  link_folder: ({ path, parentId, displayName }: { path: string; parentId?: string | null; displayName?: string | null }) => {
+    const trimmed = path.trim().replace(/\/+$/, "");
+    if (!trimmed || !trimmed.startsWith("/")) fail("Folder path must be absolute");
+    for (const [, info] of linkedFolders) {
+      const existing = info.disk_path.replace(/\/+$/, "");
+      if (existing === trimmed) fail(`This folder is already linked: ${trimmed}`);
+      if (trimmed.startsWith(`${existing}/`) || existing.startsWith(`${trimmed}/`)) {
+        fail(`This folder overlaps an already-linked folder (${existing})`);
+      }
+    }
+    const segs = trimmed.split("/").filter(Boolean);
+    const base = segs[segs.length - 1] ?? "Linked Folder";
+    const parentSeg = segs.length > 1 ? segs[segs.length - 2] : "";
+    const siblings = new Set(
+      Array.from(folders.values())
+        .filter(f => (f.parent_id ?? null) === (parentId ?? null) && !trashedFolders.has(f.id))
+        .map(f => f.name.toLowerCase()),
+    );
+    let label = (displayName ?? "").trim() || base;
+    if (siblings.has(label.toLowerCase()) && parentSeg && !displayName?.trim()) {
+      const combined = `${parentSeg}-${base}`;
+      if (!siblings.has(combined.toLowerCase())) label = combined;
+    }
+    if (siblings.has(label.toLowerCase())) {
+      let n = 2;
+      while (siblings.has(`${label} (${n})`.toLowerCase())) n++;
+      label = `${label} (${n})`;
+    }
+    const folder = handlers.create_folder({ name: label, parentId: parentId ?? undefined }) as MockFolder;
+    const nowTs = ts();
+    linkedFolders.set(folder.id, { disk_path: trimmed, created_at: nowTs, last_synced: nowTs });
+    // Seed a representative README.md page so browser journeys can inspect linked pages.
+    let readmeTitle = `${label}/README`;
+    if (Array.from(pages.values()).some(p => p.title === readmeTitle)) {
+      let n = 2;
+      while (Array.from(pages.values()).some(p => p.title === `${readmeTitle} (${n})`)) n++;
+      readmeTitle = `${readmeTitle} (${n})`;
+    }
+    const readme = handlers.create_page({ title: readmeTitle }) as Page;
+    handlers.move_page_to_folder({ pageId: readme.id, folderId: folder.id });
+    handlers.create_block({ pageId: readme.id, content: `# ${label} README` });
+    handlers.create_block({ pageId: readme.id, content: `Linked from \`${trimmed}/README.md\`.` });
+    linkedFiles.set(readme.id, { root_id: folder.id, rel_path: "README.md" });
+    return {
+      folder: { ...folder, linked_path: trimmed, linked_root_id: folder.id },
+      report: {
+        outside: {
+          imported: [],
+          created: [{ page_id: readme.id, title: readme.title, path: "README.md" }],
+          conflicts: [],
+          trashed: [],
+          kept: [],
+          restored: [],
+          rejected: [],
+          errors: [],
+        },
+        files_written: 0,
+        files_deleted: 0,
+        folders_missing: [],
+      },
+    };
+  },
+
+  unlink_folder: ({ folderId }: { folderId: string }) => {
+    if (!linkedFolders.has(folderId)) fail("Folder is not a linked folder");
+    const sub = folderSubtree(folderId);
+    let removed = 0;
+    for (const [pid, p] of Array.from(pages.entries())) {
+      if (p.folder_id && sub.has(p.folder_id)) {
+        pages.delete(pid);
+        trash.delete(pid);
+        archived.delete(pid);
+        favorites.delete(pid);
+        linkedFiles.delete(pid);
+        for (const [bid, b] of Array.from(blocks.entries())) {
+          if (b.page_id === pid) blocks.delete(bid);
+        }
+        removed++;
+      }
+    }
+    linkedFolders.delete(folderId);
+    dropFolders(sub);
+    return removed;
+  },
+
+  list_linked_folders: () => {
+    const out: any[] = [];
+    for (const [fid, info] of linkedFolders) {
+      const f = folders.get(fid);
+      if (!f) continue;
+      let count = 0;
+      for (const [pid, lf] of linkedFiles) {
+        if (lf.root_id === fid && !trash.has(pid)) count++;
+      }
+      out.push({
+        folder_id: fid,
+        name: f.name,
+        ...(f.parent_id ? { parent_id: f.parent_id } : {}),
+        disk_path: info.disk_path,
+        created_at: info.created_at,
+        last_synced: info.last_synced,
+        exists: true,
+        page_count: count,
+      });
+    }
+    return out;
+  },
+
+  get_linked_file_path: ({ pageId }: { pageId: string }) => {
+    const lf = linkedFiles.get(pageId);
+    if (!lf) return null;
+    const root = linkedFolders.get(lf.root_id);
+    if (!root) return null;
+    return `${root.disk_path.replace(/\/+$/, "")}/${lf.rel_path}`;
+  },
+
+  sync_linked_folder: ({ folderId }: { folderId?: string | null }) => {
+    const nowTs = ts();
+    if (folderId) {
+      const info = linkedFolders.get(folderId);
+      if (!info) fail("Folder is not a linked folder");
+      info.last_synced = nowTs;
+    } else {
+      for (const info of linkedFolders.values()) info.last_synced = nowTs;
+    }
+    return {
+      outside: { imported: [], created: [], conflicts: [], trashed: [], kept: [], restored: [], rejected: [], errors: [] },
+      files_written: 0,
+      files_deleted: 0,
+      folders_missing: [],
+    };
+  },
+
+  open_linked_folder: ({ folderId }: { folderId: string }) => {
+    if (!linkedFolders.has(folderId)) fail("Folder is not a linked folder");
+  },
+
+  reveal_linked_file: ({ pageId }: { pageId: string }) => {
+    if (!linkedFiles.has(pageId)) fail("Page is not in a linked folder");
+  },
+
   // Trash (whole folder subtrees; a trashed page's title is free for new pages)
   trash_page: ({ id }: { id: string }) => {
     if (!pages.has(id)) fail("Database error: FOREIGN KEY constraint failed");
@@ -1898,7 +2054,7 @@ interface MockStore {
 /** Every per-notebook map, in a fixed order. */
 const storeMaps = (): Map<string, any>[] => [
   pages, blocks, properties, pendingJournals, folders, favorites, trash, trashedFolders, archived,
-  archivedFolders, cards, aliases, templates, cssSnippets, mockWhiteboards,
+  archivedFolders, cards, aliases, templates, cssSnippets, mockWhiteboards, linkedFolders, linkedFiles,
 ];
 
 function snapshotStore(): MockStore {
@@ -2032,8 +2188,8 @@ function resolveNotebookLink(it: { block_id?: string | null; notebook: string; p
 // ── Argument validation, as Tauri does before the Rust command runs ──
 // Generated from the #[tauri::command] signatures in src-tauri/src/lib.rs:
 // non-Option params are required; params the command parses as a UUID must be one.
-const REQUIRED_ARGS: Record<string, string[]> = {"get_page_tree":["titleOrId"],"create_page":["title"],"delete_page":["id"],"rename_page":["id","newTitle"],"create_block":["pageId","content"],"update_block":["id","content"],"delete_block":["id"],"search_blocks":["query"],"get_backlinks":["pageId"],"get_unlinked_references":["pageId"],"run_query":["sql"],"create_folder":["name"],"move_page_to_folder":["pageId"],"reorder_page":["id","newPosition"],"set_property":["entityId","entityType","key","value"],"get_properties":["entityId"],"get_inherited_properties":["blockId"],"delete_property":["entityId","key"],"delete_folder":["id"],"update_folder_appearance":["id"],"rename_folder":["id","newName"],"create_card":["blockId","cardType"],"review_card":["cardId","rating"],"delete_card":["cardId"],"add_favorite":["pageId"],"remove_favorite":["pageId"],"reorder_favorite":["pageId","newPosition"],"add_alias":["pageId","alias"],"remove_alias":["alias"],"get_aliases":["pageId"],"create_template":["name","content"],"apply_template":["pageId","templateName"],"delete_template":["name"],"publish_site":["outputDir"],"move_block":["id","newParent","position"],"reorder_block":["id","position"],"reparent_block":["id"],"register_plugin":["name","version"],"enable_plugin":["name"],"disable_plugin":["name"],"uninstall_plugin":["name"],"switch_notebook":["key"],"create_highlight":["pdfPath","pageNum","x","y","width","height","color"],"get_highlights":["pdfPath"],"update_highlight_note":["id","note"],"delete_highlight":["id"],"search_highlights":["query"],"sync_page":["pageId"],"get_version_history":["pageId"],"restore_version":["pageId","versionHash"],"plugin_storage_get":["pluginName","key"],"plugin_storage_set":["pluginName","key","value"],"add_css_snippet":["name","css","source"],"toggle_css_snippet":["name"],"delete_css_snippet":["name"],"update_css_snippet":["name","css"],"clip_content":["title","content"],"read_pdf_file":["path"],"read_file_base64":["path"],"fetch_og_metadata":["url"],"fetch_remote_image":["url"],"save_remote_image":["url"],"get_block":["id"],"get_blocks":["ids"],"get_properties_batch":["entityIds"],"archive_page":["id"],"unarchive_page":["id"],"archive_folder":["id"],"unarchive_folder":["id"],"trash_page":["id"],"trash_folder":["id"],"restore_from_trash":["id","itemType"],"permanently_delete":["id","itemType"],"get_whiteboard":["id"],"get_ui_state":["key"],"set_ui_state":["key","value"],"save_whiteboard":["id","data"],"restore_blocks":["blocks"],"default_notebook_location":["name"],"create_notebook":["name"],"open_notebook_folder":["path"],"locate_notebook":["key","path"],"rename_notebook":["key","name"],"delete_notebook":["key"],"forget_notebook":["key"],"move_notebook_to_folder":["path"],"git_sync_resolve_deletions":["action"],"search_other_notebooks":["query"],"resolve_notebook_links":["links"],"list_notebook_pages":["notebook","query"],"import_notebook_zip":["source"]};
-const UUID_ARGS: Record<string, string[]> = {"delete_page":["id"],"rename_page":["id"],"create_block":["pageId","parentId?"],"update_block":["id"],"delete_block":["id"],"get_backlinks":["pageId"],"get_unlinked_references":["pageId"],"create_folder":["parentId?"],"move_page_to_folder":["pageId","folderId?"],"reorder_page":["id"],"set_property":["entityId"],"get_properties":["entityId"],"get_inherited_properties":["blockId"],"delete_property":["entityId"],"delete_folder":["id"],"update_folder_appearance":["id"],"rename_folder":["id"],"create_card":["blockId"],"review_card":["cardId"],"delete_card":["cardId"],"add_favorite":["pageId"],"remove_favorite":["pageId"],"reorder_favorite":["pageId"],"add_alias":["pageId"],"get_aliases":["pageId"],"apply_template":["pageId"],"move_block":["id","newParent"],"reorder_block":["id","parentId?"],"reparent_block":["id","parentId?"],"update_highlight_note":["id"],"delete_highlight":["id"],"sync_page":["pageId"],"get_version_history":["pageId"],"restore_version":["pageId"],"get_block":["id"],"archive_page":["id"],"unarchive_page":["id"],"archive_folder":["id"],"unarchive_folder":["id"],"trash_page":["id"],"trash_folder":["id"],"restore_from_trash":["id"],"permanently_delete":["id"]};
+const REQUIRED_ARGS: Record<string, string[]> = {"get_page_tree":["titleOrId"],"create_page":["title"],"delete_page":["id"],"rename_page":["id","newTitle"],"create_block":["pageId","content"],"update_block":["id","content"],"delete_block":["id"],"search_blocks":["query"],"get_backlinks":["pageId"],"get_unlinked_references":["pageId"],"run_query":["sql"],"create_folder":["name"],"move_page_to_folder":["pageId"],"reorder_page":["id","newPosition"],"set_property":["entityId","entityType","key","value"],"get_properties":["entityId"],"get_inherited_properties":["blockId"],"delete_property":["entityId","key"],"delete_folder":["id"],"update_folder_appearance":["id"],"rename_folder":["id","newName"],"create_card":["blockId","cardType"],"review_card":["cardId","rating"],"delete_card":["cardId"],"add_favorite":["pageId"],"remove_favorite":["pageId"],"reorder_favorite":["pageId","newPosition"],"add_alias":["pageId","alias"],"remove_alias":["alias"],"get_aliases":["pageId"],"create_template":["name","content"],"apply_template":["pageId","templateName"],"delete_template":["name"],"publish_site":["outputDir"],"move_block":["id","newParent","position"],"reorder_block":["id","position"],"reparent_block":["id"],"register_plugin":["name","version"],"enable_plugin":["name"],"disable_plugin":["name"],"uninstall_plugin":["name"],"switch_notebook":["key"],"create_highlight":["pdfPath","pageNum","x","y","width","height","color"],"get_highlights":["pdfPath"],"update_highlight_note":["id","note"],"delete_highlight":["id"],"search_highlights":["query"],"sync_page":["pageId"],"get_version_history":["pageId"],"restore_version":["pageId","versionHash"],"plugin_storage_get":["pluginName","key"],"plugin_storage_set":["pluginName","key","value"],"add_css_snippet":["name","css","source"],"toggle_css_snippet":["name"],"delete_css_snippet":["name"],"update_css_snippet":["name","css"],"clip_content":["title","content"],"read_pdf_file":["path"],"read_file_base64":["path"],"fetch_og_metadata":["url"],"fetch_remote_image":["url"],"save_remote_image":["url"],"get_block":["id"],"get_blocks":["ids"],"get_properties_batch":["entityIds"],"archive_page":["id"],"unarchive_page":["id"],"archive_folder":["id"],"unarchive_folder":["id"],"trash_page":["id"],"trash_folder":["id"],"restore_from_trash":["id","itemType"],"permanently_delete":["id","itemType"],"get_whiteboard":["id"],"get_ui_state":["key"],"set_ui_state":["key","value"],"save_whiteboard":["id","data"],"restore_blocks":["blocks"],"default_notebook_location":["name"],"create_notebook":["name"],"open_notebook_folder":["path"],"locate_notebook":["key","path"],"rename_notebook":["key","name"],"delete_notebook":["key"],"forget_notebook":["key"],"move_notebook_to_folder":["path"],"git_sync_resolve_deletions":["action"],"search_other_notebooks":["query"],"resolve_notebook_links":["links"],"list_notebook_pages":["notebook","query"],"import_notebook_zip":["source"],"link_folder":["path"],"unlink_folder":["folderId"],"get_linked_file_path":["pageId"],"open_linked_folder":["folderId"],"reveal_linked_file":["pageId"]};
+const UUID_ARGS: Record<string, string[]> = {"delete_page":["id"],"rename_page":["id"],"create_block":["pageId","parentId?"],"update_block":["id"],"delete_block":["id"],"get_backlinks":["pageId"],"get_unlinked_references":["pageId"],"create_folder":["parentId?"],"move_page_to_folder":["pageId","folderId?"],"reorder_page":["id"],"set_property":["entityId"],"get_properties":["entityId"],"get_inherited_properties":["blockId"],"delete_property":["entityId"],"delete_folder":["id"],"update_folder_appearance":["id"],"rename_folder":["id"],"create_card":["blockId"],"review_card":["cardId"],"delete_card":["cardId"],"add_favorite":["pageId"],"remove_favorite":["pageId"],"reorder_favorite":["pageId"],"add_alias":["pageId"],"get_aliases":["pageId"],"apply_template":["pageId"],"move_block":["id","newParent"],"reorder_block":["id","parentId?"],"reparent_block":["id","parentId?"],"update_highlight_note":["id"],"delete_highlight":["id"],"sync_page":["pageId"],"get_version_history":["pageId"],"restore_version":["pageId"],"get_block":["id"],"archive_page":["id"],"unarchive_page":["id"],"archive_folder":["id"],"unarchive_folder":["id"],"trash_page":["id"],"trash_folder":["id"],"restore_from_trash":["id"],"permanently_delete":["id"],"link_folder":["parentId?"],"unlink_folder":["folderId"],"get_linked_file_path":["pageId"],"sync_linked_folder":["folderId?"],"open_linked_folder":["folderId"],"reveal_linked_file":["pageId"]};
 
 /** The uuid crate's message for a malformed id (what the Tauri command returns). */
 function uuidError(v: string): string {

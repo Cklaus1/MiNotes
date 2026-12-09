@@ -7,7 +7,8 @@ import { showToast, showUndoToast } from "../lib/toast";
 import { ContextMenuPortal } from "../lib/ContextMenuPortal";
 import { getSettings, type MiNotesSettings } from "../lib/settings";
 import NotebookSwitcher from "./NotebookSwitcher";
-import { NOTEBOOK_SWITCHED } from "../lib/notebooks";
+import LinkFolderDialog from "./LinkFolderDialog";
+import { NOTEBOOK_SWITCHED, prettyPath, useCapabilities } from "../lib/notebooks";
 import { useEscapeToClose } from "../lib/escapeStack";
 import { folderNameConflict } from "../lib/folderNames";
 import { openModeFrom, openInTab, preventMiddlePaste } from "../lib/openIntent";
@@ -30,7 +31,7 @@ function viewOpenProps(view: NavView, open?: () => void) {
 }
 import { errorMessage } from "../lib/errors";
 import { pageTitleConflict } from "../lib/pageNames";
-import { plural } from "../lib/confirm";
+import { confirmDialog, plural } from "../lib/confirm";
 import SyncChip from "./SyncChip";
 import { NEW_PAGE_FIELD_EVENT } from "../lib/newPage";
 import Icon from "./Icon";
@@ -48,9 +49,13 @@ function formatJournalDate(dateStr: string): string {
 }
 
 /** Display title for any page — formats journal dates, falls back to title. */
-function displayTitle(page: { title: string; is_journal?: boolean; journal_date?: string }): string {
+function displayTitle(page: { title: string; is_journal?: boolean; journal_date?: string }, shortInLinked = false): string {
   if (page.is_journal && page.journal_date) return formatJournalDate(page.journal_date);
   if (page.title.startsWith("Journal/")) return formatJournalDate(page.title.slice(8));
+  if (shortInLinked) {
+    const slash = page.title.lastIndexOf("/");
+    if (slash >= 0 && slash < page.title.length - 1) return page.title.slice(slash + 1);
+  }
   return page.title;
 }
 
@@ -143,6 +148,8 @@ export default function Sidebar({
   const [newFolderName, setNewFolderName] = useState("");
   const [showFolderCreate, setShowFolderCreate] = useState(false);
   const [folderCreateError, setFolderCreateError] = useState<string | null>(null);
+  const [linkTarget, setLinkTarget] = useState<{ parentId: string | null; parentName: string | null } | null>(null);
+  const caps = useCapabilities();
   const [treeData, setTreeData] = useState<FolderTreeRoot | null>(null);
   const [journals, setJournals] = useState<Page[]>([]);
   const [showCalendar, setShowCalendar] = useState(false);
@@ -624,11 +631,26 @@ export default function Sidebar({
                 {folderCreateError && <div className="inline-field-error" role="alert">{folderCreateError}</div>}
               </div>
             ) : (
-              <div
-                className="page-item sidebar-new-project"
-                onClick={() => setShowFolderCreate(true)}
-              >
-                + New Project
+              <div className="sidebar-project-actions-row">
+                <button
+                  type="button"
+                  className="page-item sidebar-new-project"
+                  onClick={() => setShowFolderCreate(true)}
+                >
+                  + New Project
+                </button>
+                {caps.open_folder && (
+                  <button
+                    type="button"
+                    className="sidebar-link-folder-btn"
+                    onClick={() => setLinkTarget({ parentId: null, parentName: null })}
+                    title="Link an existing folder from disk without moving its files"
+                    aria-label="Link folder from disk"
+                    data-testid="sidebar-link-folder-btn"
+                  >
+                    <Icon name="link" size={12} /> Link folder…
+                  </button>
+                )}
               </div>
             )}
 
@@ -647,6 +669,9 @@ export default function Sidebar({
                 folderList={folderList}
                 pinnedIds={pinnedIds}
                 onFolderSettings={onFolderSettings}
+                canLinkFolder={caps.open_folder}
+                canReveal={caps.reveal_folder}
+                onLinkFolder={(parentId, parentName) => setLinkTarget({ parentId, parentName })}
               />
             ))}
 
@@ -668,6 +693,9 @@ export default function Sidebar({
                     folderList={folderList}
                     pinnedIds={pinnedIds}
                     onFolderSettings={onFolderSettings}
+                    canLinkFolder={caps.open_folder}
+                    canReveal={caps.reveal_folder}
+                    onLinkFolder={(parentId, parentName) => setLinkTarget({ parentId, parentName })}
                   />
                 ))}
               </details>
@@ -762,13 +790,25 @@ export default function Sidebar({
           </button>
         </div>
       </div>
+      {linkTarget && (
+        <LinkFolderDialog
+          parentId={linkTarget.parentId}
+          parentName={linkTarget.parentName}
+          onClose={() => setLinkTarget(null)}
+          onLinked={(res) => {
+            if (linkTarget.parentId) expandProject(linkTarget.parentId);
+            expandProject(res.folder.id);
+            loadTree();
+          }}
+        />
+      )}
     </div>
   );
 }
 
 // Draggable page item — drag to move between folders, auto-sorted by last edited
 function DraggablePage({
-  page, activePage, depth, onPageClick, onDeletePage, onRefresh, folderList, isPinned, pinnedPage, pinnedSiblings,
+  page, activePage, depth, onPageClick, onDeletePage, onRefresh, folderList, isPinned, pinnedPage, pinnedSiblings, isLinkedFolder, canReveal,
 }: {
   page: Page;
   activePage: Page | null;
@@ -782,6 +822,9 @@ function DraggablePage({
   /** The page is pinned (shown in Pinned too); only changes the menu's Pin/Unpin. */
   pinnedPage?: boolean;
   pinnedSiblings?: Page[];  // pass favorites array for pinned reorder
+  /** Page lives inside a linked external folder (show short filename in tree). */
+  isLinkedFolder?: boolean;
+  canReveal?: boolean;
 }) {
   const mouseStart = useRef<{ x: number; y: number } | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -904,7 +947,7 @@ function DraggablePage({
     <>
     <div
       ref={rowRef}
-      className={`page-item ${activePage?.id === page.id ? "active" : ""} ${ctxMenu ? "menu-open" : ""} ${dropPos === "above" ? "drop-above" : ""} ${dropPos === "below" ? "drop-below" : ""}`}
+      className={`page-item ${activePage?.id === page.id ? "active" : ""} ${isLinkedFolder ? "page-item-linked" : ""} ${ctxMenu ? "menu-open" : ""} ${dropPos === "above" ? "drop-above" : ""} ${dropPos === "below" ? "drop-below" : ""}`}
       style={{ paddingLeft: 16 + depth * 16 }}
       tabIndex={renaming ? -1 : 0}
       role="link"
@@ -1010,7 +1053,14 @@ function DraggablePage({
           onClick={e => e.stopPropagation()}
         />
       ) : (
-        <span>{displayIcon(page)} {displayTitle(page)}</span>
+        <span>
+          {isLinkedFolder && !page.icon && (
+            <span className="page-linked-icon" aria-hidden="true">
+              <Icon name="file" size={12} />
+            </span>
+          )}
+          {displayIcon(page)} {displayTitle(page, isLinkedFolder)}
+        </span>
       )}
       {/* ⋮ more button — shown on hover, on keyboard focus and for the open page */}
       <button
@@ -1035,6 +1085,17 @@ function DraggablePage({
           >
             <Icon name="external" size={14} /> Open in new tab
           </button>
+          {isLinkedFolder && canReveal && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={() => {
+                closeMenu();
+                api.revealLinkedFile(page.id).catch(e => showToast(errorMessage(e)));
+              }}
+            >
+              <Icon name="folderOpen" size={14} /> Show in folder
+            </button>
+          )}
           {!page.is_journal && (
             <button
               className="sidebar-context-menu-item"
@@ -1135,7 +1196,7 @@ function MoveTargets({ entries, currentParent, exclude, onPick }: {
 
 // Recursive project row with its subprojects and pages; drop target for pages.
 function FolderItem({
-  folder, activePage, depth, expandedIds, onToggle, onExpand, onPageClick, onDeletePage, onRefresh, folderList, pinnedIds, onFolderSettings,
+  folder, activePage, depth, expandedIds, onToggle, onExpand, onPageClick, onDeletePage, onRefresh, folderList, pinnedIds, onFolderSettings, canLinkFolder, canReveal, onLinkFolder,
 }: {
   folder: FolderTree;
   activePage: Page | null;
@@ -1150,6 +1211,9 @@ function FolderItem({
   folderList: FolderEntry[];
   pinnedIds?: Set<string>;
   onFolderSettings?: (folderId: string) => void;
+  canLinkFolder?: boolean;
+  canReveal?: boolean;
+  onLinkFolder?: (parentId: string, parentName: string) => void;
 }) {
   const isExpanded = expandedIds.includes(folder.id);
   const [dragOver, setDragOver] = useState(false);
@@ -1179,8 +1243,51 @@ function FolderItem({
   const displayedPages = showAllPages ? sortedPages : sortedPages.slice(0, PAGE_CAP);
   const hiddenCount = ownPages - PAGE_CAP;
   const parentId = folder.parent_id ?? null;
+  const isLinked = !!folder.linked_root_id;
+  const isLinkedRoot = !!folder.linked_root_id && folder.linked_root_id === folder.id;
+  const isLinkedSubfolder = isLinked && !isLinkedRoot;
+  const linkedRootName = isLinked
+    ? (folderList.find(e => e.folder.id === folder.linked_root_id)?.folder.name ?? folder.name)
+    : null;
+  const linkedExclude = (() => {
+    const set = subtreeIds(folder);
+    for (const e of folderList) {
+      if (e.folder.linked_root_id) set.add(e.folder.id);
+    }
+    return set;
+  })();
 
   const closeFolderMenu = () => { setFolderMenu(null); setShowMoveSubmenu(false); };
+
+  const handleUnlinkFolder = async () => {
+    closeFolderMenu();
+    const ok = await confirmDialog({
+      title: `Unlink “${folder.name}”?`,
+      message: `Removes this linked folder and its indexed pages from MiNotes. Your files at ${folder.linked_path ?? "its disk location"} will NOT be modified or deleted.`,
+      confirmLabel: "Unlink folder",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.unlinkFolder(folder.id);
+      onRefresh();
+      showToast(`Unlinked “${folder.name}” — files on disk were left untouched`);
+    } catch (e) {
+      showToast(`Couldn't unlink: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleResyncLinked = async () => {
+    closeFolderMenu();
+    try {
+      const rep = await api.syncLinkedFolder(folder.id);
+      onRefresh();
+      const changed = rep.outside.imported.length + rep.outside.created.length + rep.files_written;
+      showToast(changed > 0 ? `Synced “${folder.name}” (${changed} updated)` : `“${folder.name}” is up to date`);
+    } catch (e) {
+      showToast(`Sync failed: ${errorMessage(e)}`);
+    }
+  };
 
   const handleTrashFolder = async () => {
     closeFolderMenu();
@@ -1254,8 +1361,14 @@ function FolderItem({
     if (inlineBusy.current) return;
     inlineBusy.current = true;
     try {
-      const page = await api.createPage(title);
+      const fullTitle = isLinked && linkedRootName && !title.includes("/")
+        ? `${linkedRootName}/${title}`
+        : title;
+      const page = await api.createPage(fullTitle);
       await api.movePageToFolder(page.id, folder.id);
+      if (isLinked) {
+        await api.syncLinkedFolder(folder.id).catch(() => {});
+      }
       setInlineTitle("");
       setInlineError(null);
       setShowInlineCreate(false);
@@ -1295,7 +1408,7 @@ function FolderItem({
   return (
     <>
       <div
-        className={`folder-item ${dragOver ? "drop-target" : ""}`}
+        className={`folder-item ${isLinked ? "folder-item-linked" : ""} ${isLinkedRoot ? "folder-item-linked-root" : ""} ${dragOver ? "drop-target" : ""}`}
         style={{ paddingLeft: 16 + depth * 16 }}
         data-folder-id={folder.id}
         role="button"
@@ -1343,7 +1456,25 @@ function FolderItem({
             autoFocus
           />
         ) : (
-          <span className="folder-name" style={folder.color ? { color: folder.color } : undefined}>{folder.icon ?? <Icon name="folder" size={14} />} {folder.name}</span>
+          <span
+            className="folder-name"
+            style={folder.color ? { color: folder.color } : undefined}
+            title={folder.linked_path ? `${folder.linked_missing ? "Missing on disk: " : "Linked folder: "}${prettyPath(folder.linked_path)}` : undefined}
+          >
+            <span className="folder-name-icon" aria-hidden>{folder.icon ?? <Icon name="folder" size={14} />}</span>
+            <span className="folder-name-text">
+              {folder.name}
+              {isLinkedRoot && (
+                <span
+                  className={`folder-linked-badge${folder.linked_missing ? " folder-linked-missing" : ""}`}
+                  aria-label={folder.linked_missing ? "Linked folder missing on disk" : "Linked folder"}
+                  data-testid="folder-linked-badge"
+                >
+                  <Icon name={folder.linked_missing ? "warning" : "link"} size={11} />
+                </span>
+              )}
+            </span>
+          </span>
         )}
         {totalPages > 0 && (
           <span className={`folder-count${isExpanded ? "" : " folder-count-hover"}`} title={countTitle}>{totalPages}</span>
@@ -1376,54 +1507,107 @@ function FolderItem({
           >
             <Icon name="file-plus" size={14} /> New page
           </button>
-          <button
-            className="sidebar-context-menu-item"
-            onClick={() => { closeFolderMenu(); onExpand(folder.id); setShowSubCreate(true); }}
-          >
-            <Icon name="folder-plus" size={14} /> New sub-project
-          </button>
-          <button
-            className="sidebar-context-menu-item"
-            onClick={() => { closeFolderMenu(); setFolderRenameValue(folder.name); setRenamingFolder(true); }}
-          >
-            <Icon name="pencil" size={14} /> Rename
-          </button>
-          <button
-            className="sidebar-context-menu-item"
-            onClick={() => setShowMoveSubmenu(v => !v)}
-            aria-expanded={showMoveSubmenu}
-          >
-            <Icon name="move" size={14} /> Move to… {showMoveSubmenu ? "▴" : "▾"}
-          </button>
-          {showMoveSubmenu && (
-            <MoveTargets
-              entries={folderList}
-              currentParent={parentId}
-              exclude={subtreeIds(folder)}
-              onPick={handleMoveFolder}
-            />
+          {!isLinked && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={() => { closeFolderMenu(); onExpand(folder.id); setShowSubCreate(true); }}
+            >
+              <Icon name="folder-plus" size={14} /> New sub-project
+            </button>
           )}
-          <button
-            className="sidebar-context-menu-item"
-            onClick={async () => {
-              closeFolderMenu();
-              const count = await api.archiveFolder(folder.id);
-              onRefresh();
-              showUndoToast(`"${folder.name}" archived (${count} pages)`, async () => {
-                await api.unarchiveFolder(folder.id);
+          {!isLinked && canLinkFolder && onLinkFolder && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={() => { closeFolderMenu(); onLinkFolder(folder.id, folder.name); }}
+              data-testid="folder-menu-link"
+            >
+              <Icon name="link" size={14} /> Link folder…
+            </button>
+          )}
+          {isLinked && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={handleResyncLinked}
+              data-testid="folder-menu-resync"
+            >
+              <Icon name="refresh" size={14} /> Resync now
+            </button>
+          )}
+          {isLinked && canReveal && !folder.linked_missing && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={() => {
+                closeFolderMenu();
+                api.openLinkedFolder(folder.id).catch(e => showToast(errorMessage(e)));
+              }}
+            >
+              <Icon name="folderOpen" size={14} /> Open on disk
+            </button>
+          )}
+          {!isLinkedSubfolder && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={() => { closeFolderMenu(); setFolderRenameValue(folder.name); setRenamingFolder(true); }}
+            >
+              <Icon name="pencil" size={14} /> {isLinkedRoot ? "Rename label" : "Rename"}
+            </button>
+          )}
+          {!isLinkedSubfolder && (
+            <>
+              <button
+                className="sidebar-context-menu-item"
+                onClick={() => setShowMoveSubmenu(v => !v)}
+                aria-expanded={showMoveSubmenu}
+              >
+                <Icon name="move" size={14} /> Move to… {showMoveSubmenu ? "▴" : "▾"}
+              </button>
+              {showMoveSubmenu && (
+                <MoveTargets
+                  entries={folderList}
+                  currentParent={parentId}
+                  exclude={linkedExclude}
+                  onPick={handleMoveFolder}
+                />
+              )}
+            </>
+          )}
+          {!isLinked && (
+            <button
+              className="sidebar-context-menu-item"
+              onClick={async () => {
+                closeFolderMenu();
+                const count = await api.archiveFolder(folder.id);
                 onRefresh();
-              });
-            }}
-          >
-            <Icon name="archive" size={14} /> Archive
-          </button>
-          <div className="sidebar-context-menu-sep" />
-          <button
-            className="sidebar-context-menu-item danger"
-            onClick={handleTrashFolder}
-          >
-            <Icon name="trash" size={14} /> Delete
-          </button>
+                showUndoToast(`"${folder.name}" archived (${count} pages)`, async () => {
+                  await api.unarchiveFolder(folder.id);
+                  onRefresh();
+                });
+              }}
+            >
+              <Icon name="archive" size={14} /> Archive
+            </button>
+          )}
+          {!isLinkedSubfolder && (
+            <>
+              <div className="sidebar-context-menu-sep" />
+              {isLinkedRoot ? (
+                <button
+                  className="sidebar-context-menu-item danger"
+                  onClick={handleUnlinkFolder}
+                  data-testid="folder-menu-unlink"
+                >
+                  <Icon name="x" size={14} /> Unlink folder…
+                </button>
+              ) : (
+                <button
+                  className="sidebar-context-menu-item danger"
+                  onClick={handleTrashFolder}
+                >
+                  <Icon name="trash" size={14} /> Delete
+                </button>
+              )}
+            </>
+          )}
           <div className="sidebar-context-menu-sep" />
           <button
             className="sidebar-context-menu-item"
@@ -1471,7 +1655,10 @@ function FolderItem({
         </div>
       )}
       {/* Animated expand/collapse; subprojects first, then pages */}
-      <div className={`folder-children ${isExpanded ? "folder-children-expanded" : ""}`}>
+      <div
+        className={`folder-children ${isExpanded ? "folder-children-expanded" : ""} ${isLinkedRoot ? "folder-children-linked" : ""}`}
+        style={isLinkedRoot ? ({ "--linked-guide-left": `${21 + depth * 16}px` } as React.CSSProperties) : undefined}
+      >
         <div className="folder-children-inner">
           {folder.children.map(child => (
             <FolderItem
@@ -1488,6 +1675,9 @@ function FolderItem({
               folderList={folderList}
               pinnedIds={pinnedIds}
               onFolderSettings={onFolderSettings}
+              canLinkFolder={canLinkFolder}
+              canReveal={canReveal}
+              onLinkFolder={onLinkFolder}
             />
           ))}
           {displayedPages.map(page => (
@@ -1501,6 +1691,8 @@ function FolderItem({
               onRefresh={onRefresh}
               folderList={folderList}
               pinnedPage={pinnedIds?.has(page.id)}
+              isLinkedFolder={isLinked}
+              canReveal={canReveal}
             />
           ))}
           {!showAllPages && hiddenCount > 0 && (
