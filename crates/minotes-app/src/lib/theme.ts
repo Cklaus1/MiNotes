@@ -15,6 +15,7 @@ export const THEME_TOKEN_KEYS = [
   "--success",
   "--warning",
   "--danger",
+  "--linked-folder",
 ] as const;
 
 export type ThemeTokenKey = (typeof THEME_TOKEN_KEYS)[number];
@@ -43,6 +44,7 @@ export const TOKEN_LABELS: Record<ThemeTokenKey, string> = {
   "--success": "Success",
   "--warning": "Warning",
   "--danger": "Danger",
+  "--linked-folder": "Linked folders",
 };
 
 const STORAGE_THEME = "minotes-theme";
@@ -73,6 +75,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--success": "#a6e3a1",
       "--warning": "#f9e2af",
       "--danger": "#f38ba8",
+      "--linked-folder": "#94e2d5",
     },
   },
   {
@@ -93,6 +96,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--success": "#256b17",
       "--warning": "#8a5300",
       "--danger": "#b80d32",
+      "--linked-folder": "#116973",
     },
   },
   {
@@ -118,6 +122,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--success": "#1b6e2e",
       "--warning": "#8f4f00",
       "--danger": "#be1622",
+      "--linked-folder": "#1b6e2e",
     },
   },
   {
@@ -142,6 +147,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--success": "#0e7420",
       "--warning": "#8a5200",
       "--danger": "#ba1b26",
+      "--linked-folder": "#0e7420",
     },
   },
   {
@@ -165,6 +171,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       "--success": "#57c96d",
       "--warning": "#f5b841",
       "--danger": "#ff858c",
+      "--linked-folder": "#57c96d",
     },
   },
 ];
