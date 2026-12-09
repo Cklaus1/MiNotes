@@ -1343,7 +1343,10 @@ function FolderItem({
             autoFocus
           />
         ) : (
-          <span className="folder-name" style={folder.color ? { color: folder.color } : undefined}>{folder.icon ?? <Icon name="folder" size={14} />} {folder.name}</span>
+          <span className="folder-name" style={folder.color ? { color: folder.color } : undefined}>
+            <span className="folder-name-icon" aria-hidden>{folder.icon ?? <Icon name="folder" size={14} />}</span>
+            <span className="folder-name-text">{folder.name}</span>
+          </span>
         )}
         {totalPages > 0 && (
           <span className={`folder-count${isExpanded ? "" : " folder-count-hover"}`} title={countTitle}>{totalPages}</span>

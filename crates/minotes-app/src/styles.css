@@ -1349,10 +1349,11 @@ body {
   padding: 6px 16px;
   cursor: pointer;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   color: var(--text-secondary);
   font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   transition: background 0.1s;
   user-select: none;
@@ -1366,14 +1367,48 @@ body {
 .folder-toggle {
   font-size: 9px;
   width: 12px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
   color: var(--text-muted);
+}
+
+.folder-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-name-icon {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.folder-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .folder-count {
   margin-left: auto;
   font-size: 11px;
+  line-height: 18px;
+  flex-shrink: 0;
   color: var(--text-muted);
   font-weight: 400;
+}
+
+.folder-item .page-more-btn {
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
 }
 
 /* Drag and Drop */
