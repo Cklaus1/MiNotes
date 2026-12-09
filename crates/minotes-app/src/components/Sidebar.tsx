@@ -1454,16 +1454,19 @@ function FolderItem({
             style={folder.color ? { color: folder.color } : undefined}
             title={folder.linked_path ? `${folder.linked_missing ? "Missing on disk: " : "Linked folder: "}${prettyPath(folder.linked_path)}` : undefined}
           >
-            {folder.icon ?? <Icon name="folder" size={14} />} {folder.name}
-            {isLinkedRoot && (
-              <span
-                className={`folder-linked-badge${folder.linked_missing ? " folder-linked-missing" : ""}`}
-                aria-label={folder.linked_missing ? "Linked folder missing on disk" : "Linked folder"}
-                data-testid="folder-linked-badge"
-              >
-                <Icon name={folder.linked_missing ? "warning" : "link"} size={11} />
-              </span>
-            )}
+            <span className="folder-name-icon" aria-hidden>{folder.icon ?? <Icon name="folder" size={14} />}</span>
+            <span className="folder-name-text">
+              {folder.name}
+              {isLinkedRoot && (
+                <span
+                  className={`folder-linked-badge${folder.linked_missing ? " folder-linked-missing" : ""}`}
+                  aria-label={folder.linked_missing ? "Linked folder missing on disk" : "Linked folder"}
+                  data-testid="folder-linked-badge"
+                >
+                  <Icon name={folder.linked_missing ? "warning" : "link"} size={11} />
+                </span>
+              )}
+            </span>
           </span>
         )}
         {totalPages > 0 && (
