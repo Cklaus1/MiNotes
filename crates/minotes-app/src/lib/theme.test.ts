@@ -74,6 +74,7 @@ describe("theme registry and custom themes", () => {
         theme.tokens["--success"],
         theme.tokens["--warning"],
         theme.tokens["--danger"],
+        theme.tokens["--linked-folder"],
       ];
       for (const bg of bgs) {
         for (const fg of fgs) {
