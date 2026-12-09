@@ -1681,6 +1681,12 @@ pub fn run() {
             // The window is created only now (`"create": false` in
             // tauri.conf.json): no command can run before AppState exists.
             for cfg in app.config().app.windows.clone() {
+                // Windows (WebView2): the native file-drop handler swallows every
+                // HTML5 drag, so blocks, kanban cards and tabs could not be dragged.
+                // There files dropped from Explorer arrive as HTML5 drops instead
+                // (`native_file_drop: false`, handled in ImportMount / Whiteboard).
+                #[cfg(windows)]
+                let cfg = tauri::utils::config::WindowConfig { drag_drop_enabled: false, ..cfg };
                 tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
             }
             let handle = app.handle().clone();

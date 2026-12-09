@@ -143,7 +143,7 @@ echo "$H" | grep -qi "true" && pass "Checkbox toggles to done" || fail "Checkbox
 
 step "Done task shows strikethrough"
 if echo "$H" | grep -qi "true"; then
-  STYLE=$(ev "window.getComputedStyle(document.querySelectorAll('.ProseMirror li[data-checked=\"true\"] > div')[0]||document.body)?.textDecoration")
+  STYLE=$(ev "window.getComputedStyle(document.querySelectorAll('.ProseMirror li[data-checked=\"true\"] > div > p')[0]||document.body)?.textDecoration")
   echo "$STYLE" | grep -qi "line-through" && pass "Strikethrough on done tasks" || fail "No strikethrough on done" "$STYLE"
 else
   fail "Strikethrough check" "Skipped — checkbox didn't toggle"
