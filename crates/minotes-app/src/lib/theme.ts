@@ -96,9 +96,10 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     },
   },
   {
-    // macOS HIG-inspired light theme: crisp white document canvas, soft Finder/Notes
-    // sidebar (#f5f5f7), System Gray 5 controls (#e5e5ea), and accessible macOS blue
-    // accent (#005bb5). Every text & accent token clears WCAG AA (>= 4.5:1) across
+    // macOS Finder-inspired light theme: pure white document canvas (#ffffff),
+    // cool Finder sidebar (#f0f0f2), selected pill surface (#e0e0e4), crisp
+    // dark labels (#1c1c1e), and vivid Finder blue (#1858d6) for accents and
+    // sidebar folders. Every foreground token clears WCAG AA (>= 4.5:1) across
     // bg-primary, bg-secondary, and bg-surface.
     id: "light2",
     name: "Light 2 (macOS)",
@@ -106,14 +107,14 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
     builtin: true,
     tokens: {
       "--bg-primary": "#ffffff",
-      "--bg-secondary": "#f5f5f7",
-      "--bg-surface": "#e5e5ea",
-      "--text-primary": "#1d1d1f",
-      "--text-secondary": "#48484a",
-      "--text-muted": "#5e5e63",
-      "--accent": "#005bb5",
-      "--accent-hover": "#004999",
-      "--border": "#c7c7cc",
+      "--bg-secondary": "#f0f0f2",
+      "--bg-surface": "#e0e0e4",
+      "--text-primary": "#1c1c1e",
+      "--text-secondary": "#4c4c52",
+      "--text-muted": "#57575e",
+      "--accent": "#1858d6",
+      "--accent-hover": "#1245b0",
+      "--border": "#d1d1d6",
       "--success": "#1b6e2e",
       "--warning": "#8f4f00",
       "--danger": "#be1622",
