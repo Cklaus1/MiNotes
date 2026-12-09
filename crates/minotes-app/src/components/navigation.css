@@ -422,11 +422,39 @@ button.sidebar-system-item {
   display: inline-flex;
   align-items: center;
   margin-left: 5px;
-  color: var(--text-muted);
+  color: var(--success);
   vertical-align: middle;
 }
 .folder-linked-badge.folder-linked-missing {
   color: var(--warning);
+}
+/* Linked folders (root + subfolders) and their files share a distinct theme-aware
+   accent (var(--success)) and a subtle tree guide so mounted disk subtrees stand
+   out clearly from native MiNotes projects/pages in every theme. */
+.sidebar .folder-item.folder-item-linked .folder-name:not([style*="color"]) > .ui-icon,
+.sidebar .folder-item.folder-item-linked .folder-name:not([style*="color"]) > .folder-name-icon > .ui-icon {
+  color: var(--success);
+}
+.page-linked-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 5px;
+  vertical-align: -1px;
+  color: var(--success);
+  opacity: 0.85;
+}
+.folder-children-linked {
+  position: relative;
+}
+.folder-children-linked.folder-children-expanded::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 4px;
+  left: var(--linked-guide-left, 21px);
+  width: 1px;
+  background: color-mix(in srgb, var(--success) 32%, transparent);
+  pointer-events: none;
 }
 .folder-settings-linked-path {
   display: block;
