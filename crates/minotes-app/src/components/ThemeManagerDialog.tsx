@@ -1,18 +1,24 @@
-import { useId, useState, useEffect } from "react";
+import { useId, useRef, useState, useEffect } from "react";
 import Modal from "./Modal";
 import Icon from "./Icon";
 import { confirmDialog } from "../lib/confirm";
 import { showToast } from "../lib/toast";
+import { exportFileName, saveExport } from "../lib/exportFile";
+import { errorMessage } from "../lib/errors";
 import {
   BUILTIN_THEMES,
+  MAX_THEME_FILE_BYTES,
   THEME_TOKEN_KEYS,
   TOKEN_LABELS,
   THEMES_CHANGED_EVENT,
   deleteCustomTheme,
   duplicateTheme,
+  exportThemeJson,
   getActiveThemeDefinition,
   getTheme,
+  importCustomTheme,
   listThemes,
+  parseThemeImport,
   saveCustomTheme,
   setTheme,
   type BaseColorScheme,
@@ -39,6 +45,7 @@ export default function ThemeManagerDialog({ onClose }: Props) {
     extraCss: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const nameId = useId();
   const baseId = useId();
@@ -84,6 +91,40 @@ export default function ThemeManagerDialog({ onClose }: Props) {
     setThemes(listThemes());
     startEdit(copy);
     showToast(`Created custom theme “${copy.name}”`);
+  };
+
+  const handleExport = async (t: ThemeDefinition) => {
+    const filename = exportFileName(t.name, "minotes-theme.json", "theme");
+    await saveExport(filename, exportThemeJson(t), `Theme “${t.name}”`, "application/json");
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (file.size > MAX_THEME_FILE_BYTES) {
+      showToast("Couldn't import theme: file is larger than 256 KB.", 6000);
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = parseThemeImport(text);
+      if (parsed.extraCss) {
+        const ok = await confirmDialog({
+          title: `Import “${parsed.name}” with custom CSS?`,
+          message: "This theme file includes custom CSS rules in addition to color tokens. Only import custom CSS from sources you trust.",
+          confirmLabel: "Import & apply",
+        });
+        if (!ok) return;
+      }
+      const saved = importCustomTheme(parsed);
+      setTheme(saved.id);
+      setThemes(listThemes());
+      setActiveId(saved.id);
+      showToast(`Imported and applied theme “${saved.name}”`);
+    } catch (err) {
+      showToast(`Couldn't import theme: ${errorMessage(err)}`, 7000);
+    }
   };
 
   const handleDelete = async (t: ThemeDefinition) => {
@@ -198,6 +239,15 @@ export default function ThemeManagerDialog({ onClose }: Props) {
             title={`Duplicate “${t.name}” into a custom theme`}
           >
             <Icon name="copy" size={13} /> Duplicate
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => { void handleExport(t); }}
+            title={`Export “${t.name}” as a shareable .minotes-theme.json file`}
+            data-testid={`theme-export-${t.id}`}
+          >
+            <Icon name="external" size={13} /> Export
           </button>
           {!t.builtin && (
             <>
@@ -356,14 +406,34 @@ export default function ThemeManagerDialog({ onClose }: Props) {
         <span className="theme-mgr-hint">
           App-wide themes apply across every notebook. Built-in themes stay untouched.
         </span>
-        <button
-          type="button"
-          className="btn btn-sm btn-primary"
-          onClick={() => startNew()}
-          data-testid="theme-mgr-new"
-        >
-          <Icon name="plus" size={13} /> New custom theme
-        </button>
+        <div className="theme-mgr-actions">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.minotes-theme.json,application/json"
+            onChange={handleImportFile}
+            style={{ display: "none" }}
+            aria-hidden="true"
+            tabIndex={-1}
+            data-testid="theme-mgr-import-input"
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => fileInputRef.current?.click()}
+            data-testid="theme-mgr-import"
+          >
+            Import…
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => startNew()}
+            data-testid="theme-mgr-new"
+          >
+            <Icon name="plus" size={13} /> New custom theme
+          </button>
+        </div>
       </div>
 
       <div className="theme-mgr-group-title">Built-in</div>

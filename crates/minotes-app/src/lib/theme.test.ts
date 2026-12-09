@@ -4,11 +4,14 @@ import {
   currentTheme,
   deleteCustomTheme,
   duplicateTheme,
+  exportThemeJson,
   getTheme,
+  importCustomTheme,
   initTheme,
   listCustomThemes,
   listThemes,
   onThemeChange,
+  parseThemeImport,
   saveCustomTheme,
   setTheme,
   toggleTheme,
@@ -142,5 +145,27 @@ describe("theme registry and custom themes", () => {
     expect(getTheme()).toBe("light");
 
     unsub();
+  });
+
+  it("exports, validates, and imports shareable .minotes-theme.json files", () => {
+    const mac = BUILTIN_THEMES.find((t) => t.id === "light2")!;
+    const json = exportThemeJson(mac);
+    const parsed = parseThemeImport(json);
+    expect(parsed.name).toBe("Light 2 (macOS)");
+    expect(parsed.base).toBe("light");
+    expect(parsed.tokens["--accent"]).toBe(mac.tokens["--accent"]);
+
+    // Importing a name that collides with an existing theme auto-numbers it.
+    const imported = importCustomTheme(parsed);
+    expect(imported.builtin).toBe(false);
+    expect(imported.name).toBe("Light 2 (macOS) (2)");
+    expect(listCustomThemes().map((t) => t.id)).toContain(imported.id);
+
+    // Invalid payloads are rejected with clear errors.
+    expect(() => parseThemeImport("not json")).toThrow(/valid JSON/i);
+    expect(() => parseThemeImport(JSON.stringify({ version: 99, name: "X", base: "light", tokens: {} }))).toThrow(/version/i);
+    expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X", base: "neon", tokens: {} }))).toThrow(/light.*dark/i);
+    expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X", base: "light", tokens: { "--accent": "javascript:alert(1)" } }))).toThrow(/Invalid color/i);
+    expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X", base: "light", tokens: {} }))).toThrow(/color tokens/i);
   });
 });
