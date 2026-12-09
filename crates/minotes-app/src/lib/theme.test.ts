@@ -46,32 +46,36 @@ describe("theme registry and custom themes", () => {
     document.getElementById("minotes-active-theme")?.remove();
   });
 
-  it("includes dark, light, and macOS light2 built-in themes with WCAG AA contrast", () => {
+  it("includes dark, light, macOS light2, and Ubuntu Yaru built-in themes with WCAG AA contrast", () => {
     const ids = BUILTIN_THEMES.map((t) => t.id);
-    expect(ids).toEqual(["dark", "light", "light2"]);
+    expect(ids).toEqual(["dark", "light", "light2", "ubuntu-light", "ubuntu-dark"]);
 
     const light2 = BUILTIN_THEMES.find((t) => t.id === "light2")!;
     expect(light2.base).toBe("light");
     expect(light2.tokens["--bg-primary"]).toBe("#ffffff");
 
-    // Every foreground token in light2 clears WCAG AA (4.5:1) on all three backgrounds.
-    const bgs = [
-      light2.tokens["--bg-primary"],
-      light2.tokens["--bg-secondary"],
-      light2.tokens["--bg-surface"],
-    ];
-    const fgs = [
-      light2.tokens["--text-primary"],
-      light2.tokens["--text-secondary"],
-      light2.tokens["--text-muted"],
-      light2.tokens["--accent"],
-      light2.tokens["--success"],
-      light2.tokens["--warning"],
-      light2.tokens["--danger"],
-    ];
-    for (const bg of bgs) {
-      for (const fg of fgs) {
-        expect(contrastRatio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    // Every foreground token in light2, ubuntu-light, and ubuntu-dark clears WCAG AA (4.5:1)
+    // across all three backgrounds (bg-primary, bg-secondary, bg-surface).
+    for (const id of ["light2", "ubuntu-light", "ubuntu-dark"]) {
+      const theme = BUILTIN_THEMES.find((t) => t.id === id)!;
+      const bgs = [
+        theme.tokens["--bg-primary"],
+        theme.tokens["--bg-secondary"],
+        theme.tokens["--bg-surface"],
+      ];
+      const fgs = [
+        theme.tokens["--text-primary"],
+        theme.tokens["--text-secondary"],
+        theme.tokens["--text-muted"],
+        theme.tokens["--accent"],
+        theme.tokens["--success"],
+        theme.tokens["--warning"],
+        theme.tokens["--danger"],
+      ];
+      for (const bg of bgs) {
+        for (const fg of fgs) {
+          expect(contrastRatio(fg, bg), `${id}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });
