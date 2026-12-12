@@ -15,6 +15,9 @@ import "@xyflow/react/dist/style.css";
 import type { Block } from "../../lib/api";
 import * as api from "../../lib/api";
 import { showToast, showUndoToast } from "../../lib/toast";
+import { undoStack } from "../../lib/undoStack";
+import { executeRedo, executeUndo, placeBlock } from "../../lib/undoManager";
+import { setUndoScope } from "../../lib/undoScope";
 import { blocksToFlow, extractLabel, isTitleHeading, type LayoutDirection, type MindMapNodeData } from "./blocksToFlow";
 import { loadCollapsed, saveCollapsed } from "./collapseStore";
 import { buildMindMapSvg, svgToPng } from "./exportImage";
@@ -174,6 +177,9 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
   const [showLayoutMenu, setShowLayoutMenu] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showMinimap, setShowMinimap] = useState(false);
+  // While a node is dragged: the node under the pointer it would land on (its new parent).
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const dropTargetRef = useRef<string | null>(null);
   const reactFlow = useReactFlow();
   const reactFlowRef = useRef(reactFlow);
   reactFlowRef.current = reactFlow;
@@ -369,8 +375,12 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
 
   // Create block and auto-enter edit mode on the new node. The new (empty)
   // block stays visible while it is being edited; see editEnd.
+  // Nodes added in the map and not saved yet: their first save is one 'create'
+  // undo step (an abandoned empty node leaves none).
+  const createdHereRef = useRef(new Set<string>());
   const createAndEdit = useCallback((parentId?: string) => {
     api.createBlock(pageId, "", parentId).then((newBlock) => {
+      createdHereRef.current.add(newBlock.id);
       setAutoEditNodeId(newBlock.id);
       onRefreshPage();
     }).catch((e) => showToast(`Couldn't add a node: ${e}`));
@@ -399,7 +409,16 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
 
   handlersRef.current = {
     save: (blockId, text) => {
-      api.updateBlock(blockId, text).then(onRefreshPage).catch((e) => showToast(`Couldn't save: ${e}`));
+      const oldContent = blocks.find((b) => b.id === blockId)?.content ?? "";
+      const created = createdHereRef.current.delete(blockId);
+      api.updateBlock(blockId, text)
+        .then(() => {
+          undoStack.push(created
+            ? { type: "create", blockId, pageId, newContent: text, origin: "mindmap", timestamp: Date.now() }
+            : { type: "update", blockId, pageId, oldContent, newContent: text, origin: "mindmap", timestamp: Date.now() });
+        })
+        .then(onRefreshPage)
+        .catch((e) => showToast(`Couldn't save: ${e}`));
     },
     editEnd: (blockId, text) => {
       if (blockId !== autoEditNodeId) return;
@@ -407,6 +426,7 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
         // A new node left empty is abandoned: remove its block.
         setAutoEditNodeId(null);
         const b = blocks.find((x) => x.id === blockId);
+        createdHereRef.current.delete(blockId);
         if (b && b.content.trim() === "" && !blocks.some((c) => c.parent_id === blockId)) {
           api.deleteBlock(blockId).then(onRefreshPage).catch(() => {});
         }
@@ -438,13 +458,16 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
       ? `Deleted "${label}" and ${descendants} child node${descendants === 1 ? "" : "s"}`
       : `Deleted "${label}"`;
     if (snapshot) {
+      const entry = { type: "delete" as const, blockId, pageId, restore: snapshot, origin: "mindmap" as const, timestamp: Date.now() };
+      undoStack.push(entry);
       showUndoToast(msg, () => {
-        api.restoreBlocks(snapshot).then(onRefreshPage).catch((e) => showToast(`Couldn't undo: ${e}`));
+        if (undoStack.peekUndo() !== entry) { showToast("That delete can't be undone from here any more — use Ctrl+Z"); return; }
+        executeUndo().then(onRefreshPage).catch((e) => showToast(`Couldn't undo: ${e}`));
       }, 8000);
     } else {
       showToast(msg);
     }
-  }, [blocks, onRefreshPage]);
+  }, [blocks, pageId, onRefreshPage]);
 
   const hasBlockNodes = layoutNodes.length > 1;
 
@@ -582,52 +605,134 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
     setSelectedNodeId(selected[0]?.id ?? null);
   }, []);
 
-  // Phase 4: Drag-to-rearrange — on node drag stop, find closest node and reparent
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while the map is open undo and redo only
+  // changes made in the map (moves, deletes, new nodes, renames) — never an
+  // outline edit from before it was opened (lib/undoScope.ts).
+  const refreshRef = useRef(onRefreshPage);
+  refreshRef.current = onRefreshPage;
+  useEffect(() => {
+    setUndoScope("mindmap");
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const redo = (k === "z" && e.shiftKey) || (k === "y" && !e.shiftKey);
+      if (!redo && !(k === "z" && !e.shiftKey)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return; // the field's own undo
+      if (coveredAbove("canvas")) return;
+      e.preventDefault();
+      const next = redo ? undoStack.peekRedo() : undoStack.peekUndo();
+      if (next?.origin !== "mindmap") {
+        showToast(redo ? "Nothing to redo in the mind map" : "Nothing to undo in the mind map");
+        return;
+      }
+      (redo ? executeRedo() : executeUndo())
+        .then(() => refreshRef.current())
+        .catch((err) => { showToast(`Couldn't ${redo ? "redo" : "undo"}: ${err}`); refreshRef.current(); });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); setUndoScope(null); };
+  }, []);
+
+  // Drag to rearrange. The node under the POINTER is the drop target (outlined
+  // while dragging); dropping on it makes the dragged node its last child, on the
+  // page node: top level. Dropped anywhere else, the node snaps back and nothing
+  // changes. Each move is one 'move' undo entry (Ctrl+Z, or the toast's Undo).
+  const isDescendantOrSelf = useCallback((blockId: string, ofBlockId: string) => {
+    const parentOf = new Map<string, string | null>();
+    for (const b of blocks) parentOf.set(b.id, b.parent_id ?? null);
+    for (let cur: string | null = blockId; cur; cur = parentOf.get(cur) ?? null) {
+      if (cur === ofBlockId) return true;
+    }
+    return false;
+  }, [blocks]);
+
+  const dropTargetAt = useCallback((event: React.MouseEvent | MouseEvent | TouchEvent, dragged: Node): string | null => {
+    const d = dragged.data as unknown as MindMapNodeData;
+    if (!d.blockId || d.isRoot) return null;
+    const pt = "touches" in event ? event.touches[0] ?? event.changedTouches[0] : event;
+    if (!pt) return null;
+    const p = reactFlow.screenToFlowPosition({ x: pt.clientX, y: pt.clientY });
+    for (const node of nodes) {
+      if (node.id === dragged.id) continue;
+      const nd = node.data as unknown as MindMapNodeData;
+      if (!nd.isRoot && !nd.blockId) continue;
+      // Focus mode: the page node is titled after the focused block, but dropping
+      // on it would send the node to the page's top level, out of view.
+      if (nd.isRoot && focusSubtreeRoot) continue;
+      if (nd.blockId && isDescendantOrSelf(nd.blockId, d.blockId)) continue; // never into its own branch
+      const w = node.measured?.width ?? 150, h = node.measured?.height ?? 40;
+      if (p.x >= node.position.x && p.x <= node.position.x + w && p.y >= node.position.y && p.y <= node.position.y + h) {
+        return node.id;
+      }
+    }
+    return null;
+  }, [nodes, reactFlow, isDescendantOrSelf, focusSubtreeRoot]);
+
+  // The dragged node's visible branch moves with it: where each node started,
+  // relative to the dragged one (set on drag start, cleared on drop).
+  const branchRef = useRef<{ id: string; x: number; y: number; offsets: Map<string, { x: number; y: number }> } | null>(null);
+  const onNodeDragStart = useCallback((_event: React.MouseEvent | MouseEvent | TouchEvent, dragged: Node) => {
+    const d = dragged.data as unknown as MindMapNodeData;
+    branchRef.current = null;
+    if (!d.blockId || d.isRoot) return;
+    const offsets = new Map<string, { x: number; y: number }>();
+    for (const n of nodes) {
+      const nd = n.data as unknown as MindMapNodeData;
+      if (n.id !== dragged.id && nd.blockId && isDescendantOrSelf(nd.blockId, d.blockId)) {
+        offsets.set(n.id, { x: n.position.x - dragged.position.x, y: n.position.y - dragged.position.y });
+      }
+    }
+    if (offsets.size) branchRef.current = { id: dragged.id, x: dragged.position.x, y: dragged.position.y, offsets };
+  }, [nodes, isDescendantOrSelf]);
+
+  const onNodeDrag = useCallback((event: React.MouseEvent | MouseEvent | TouchEvent, dragged: Node) => {
+    const branch = branchRef.current;
+    if (branch && branch.id === dragged.id) {
+      setNodes((ns) => ns.map((n) => {
+        const o = branch.offsets.get(n.id);
+        return o ? { ...n, position: { x: dragged.position.x + o.x, y: dragged.position.y + o.y } } : n;
+      }));
+    }
+    const target = dropTargetAt(event, dragged);
+    if (target !== dropTargetRef.current) {
+      dropTargetRef.current = target;
+      setDropTargetId(target);
+    }
+  }, [dropTargetAt, setNodes]);
+
   const onNodeDragStop = useCallback(
     (_event: React.MouseEvent | MouseEvent | TouchEvent, draggedNode: Node) => {
+      const targetId = dropTargetRef.current;
+      dropTargetRef.current = null;
+      branchRef.current = null;
+      setDropTargetId(null);
       const d = draggedNode.data as unknown as MindMapNodeData;
-      if (!d.blockId || d.isRoot) return;
-
-      // Parent map built once per drag (was an O(n) find per ancestor step).
-      const parentOf = new Map<string, string | null>();
-      for (const b of blocks) parentOf.set(b.id, b.parent_id ?? null);
-
-      // Find the closest other node to the dropped position
-      let closestId: string | null = null;
-      let closestDist = Infinity;
-      for (const node of nodes) {
-        if (node.id === draggedNode.id || node.id === ROOT_NODE_ID) continue;
-        const nd = node.data as unknown as MindMapNodeData;
-        if (!nd.blockId) continue;
-        // Don't drop onto own descendants
-        let isDescendant = false;
-        let cur: string | null = nd.blockId;
-        while (cur) {
-          if (cur === d.blockId) { isDescendant = true; break; }
-          cur = parentOf.get(cur) ?? null;
-        }
-        if (isDescendant) continue;
-
-        const dx = node.position.x - draggedNode.position.x;
-        const dy = node.position.y - draggedNode.position.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < closestDist && dist < 150) {
-          closestDist = dist;
-          closestId = nd.blockId;
-        }
-      }
-
-      if (closestId && closestId !== d.blockId) {
-        const draggedBlock = blocks.find((b) => b.id === d.blockId);
-        if (draggedBlock && (draggedBlock.parent_id ?? null) !== closestId) {
-          api.reorderBlock(d.blockId!, closestId, draggedBlock.position).then(onRefreshPage);
-        }
-      } else {
-        // Snap back — recompute layout
-        onRefreshPage();
-      }
+      const target = targetId ? nodes.find((n) => n.id === targetId) : undefined;
+      const dragged = d.blockId ? blocks.find((b) => b.id === d.blockId) : undefined;
+      if (!target || !dragged) { onRefreshPage(); return; } // snap back
+      const td = target.data as unknown as MindMapNodeData;
+      // The page node stands for the top level (in focus mode: the focused block).
+      const toParentId = td.blockId ?? null;
+      const fromParentId = dragged.parent_id ?? null;
+      if (toParentId === fromParentId) { onRefreshPage(); return; } // already its parent: snap back
+      const siblings = blocks.filter((b) => (b.parent_id ?? null) === toParentId && b.id !== dragged.id);
+      const toPosition = siblings.length ? Math.max(...siblings.map((b) => b.position)) + 1 : 0;
+      const move = { id: dragged.id, fromParentId, fromPosition: dragged.position, toParentId, toPosition };
+      const label = td.isRoot ? "the top level" : `“${extractLabel(blocks.find((b) => b.id === toParentId)?.content ?? "", 40)}”`;
+      placeBlock(dragged.id, toParentId, toPosition)
+        .then(() => {
+          const entry = { type: "move" as const, blockId: dragged.id, pageId, moves: [move], origin: "mindmap" as const, timestamp: Date.now() };
+          undoStack.push(entry);
+          showUndoToast(`Moved to ${label}`, () => {
+            if (undoStack.peekUndo() !== entry) { showToast("That move can't be undone from here any more — use Ctrl+Z"); return; }
+            executeUndo().then(onRefreshPage).catch((e) => showToast(`Couldn't undo: ${e}`));
+          });
+        })
+        .catch((e) => showToast(`Couldn't move it: ${e}`))
+        .finally(onRefreshPage);
     },
-    [nodes, blocks, onRefreshPage]
+    [nodes, blocks, pageId, onRefreshPage]
   );
 
   // Right-click context menu
@@ -763,9 +868,14 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
     }
     return ids;
   }, [nodes, query]);
-  const shownNodes = useMemo(() => (matchIds
-    ? nodes.map((n) => ({ ...n, data: { ...n.data, match: matchIds.has(n.id) } }))
-    : nodes), [nodes, matchIds]);
+  const shownNodes = useMemo(() => {
+    const shown = matchIds
+      ? nodes.map((n) => ({ ...n, data: { ...n.data, match: matchIds.has(n.id) } }))
+      : nodes;
+    return dropTargetId
+      ? shown.map((n) => (n.id === dropTargetId ? { ...n, className: `${n.className ?? ""} mm-drop-target`.trim() } : n))
+      : shown;
+  }, [nodes, matchIds, dropTargetId]);
   const matchOrder = useRef(0);
   /** Enter in the search box: centre the next match. */
   const nextMatch = useCallback(() => {
@@ -902,7 +1012,10 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onSelectionChange={onSelectionChange}
+        onNodeDragStart={onNodeDragStart}
+        onNodeDrag={onNodeDrag}
         onNodeDragStop={onNodeDragStop}
+        nodeDragThreshold={6}
         onNodeContextMenu={onNodeContextMenu}
         onPaneClick={() => { setContextMenu(null); setSelectedNodeId(null); setShowLayoutMenu(false); setShowExportMenu(false); }}
         onViewportChange={onViewportChange}
