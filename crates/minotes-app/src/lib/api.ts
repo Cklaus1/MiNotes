@@ -662,6 +662,8 @@ export interface PlatformCapabilities {
   import_from_files: boolean;
   keychain: boolean;
   notebook_zip: boolean;
+  /** OS file drops come through Tauri's native handler (false on Windows: HTML5 drops). */
+  native_file_drop: boolean;
 }
 export const getPlatformCapabilities = () => invoke<PlatformCapabilities>("get_platform_capabilities");
 

@@ -10,7 +10,7 @@ interface UndoMove {
 }
 
 interface UndoAction {
-  type: 'create' | 'delete' | 'update' | 'merge' | 'reparent' | 'move' | 'outside-import' | 'conflict-resolve';
+  type: 'create' | 'delete' | 'update' | 'merge' | 'reparent' | 'move' | 'outside-import' | 'conflict-resolve' | 'batch-update';
   blockId: string;
   pageId: string;
   oldContent?: string;
@@ -51,6 +51,13 @@ interface UndoAction {
    * the page back and brings `copyId` back; redo applies it again.
    */
   copyId?: string;
+  /**
+   * 'batch-update': several blocks changed in one step (Turn into, Ctrl+Enter on a
+   * selection): their text, and block properties set (value) or removed (null).
+   * Undo writes every `old*` back; redo every `new*`.
+   */
+  edits?: { id: string; oldContent: string; newContent: string }[];
+  propEdits?: { id: string; key: string; oldValue: string | null; newValue: string | null }[];
   timestamp: number;
 }
 

@@ -33,6 +33,8 @@ import { registerFlush } from "../lib/pendingEdits";
 import { getSettingsCached } from "../lib/cachedSettings";
 import RemoteImageBar from "./RemoteImageBar";
 import { hasOpenLayer } from "../lib/layers";
+import { isCardBlock, isEmptyContent } from "../lib/cardBlocks";
+import { LIST_TYPE_KEY, LIST_TYPE_NUMBER, TURN_INTO, listNumbers, nextTaskState, turnIntoContent, withTaskState, type TurnIntoKind } from "../lib/turnInto";
 import Icon from "./Icon";
 import PropertyEditor from "./PropertyEditor";
 import { isInternalProperty } from "../lib/propertyKeys";
@@ -280,6 +282,8 @@ export default function PageView({
   }, []);
   const [linkPreview, setLinkPreview] = useState<{ pageName: string; x: number; y: number } | null>(null);
   const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(new Set());
+  const selectedRef = useRef(selectedBlockIds);
+  selectedRef.current = selectedBlockIds;
   const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
   // Bug #19: refs keyed by block id (not array index) so focus-by-id is reliable.
   const blockRefs = useRef<Map<string, BlockItemHandle | null>>(new Map());
@@ -564,7 +568,7 @@ export default function PageView({
   // lands in it at any typing speed; the backend create runs in the op queue and
   // its real id replaces the temporary one when it returns.
   const canEnter = useCallback(() => true, []);
-  const handleEnter = (blockId: string, contentAfterCursor: string, savedContent?: string, boundarySpace?: boolean) => {
+  const handleEnter = (blockId: string, contentAfterCursor: string, savedContent?: string, boundarySpace?: boolean, opts?: { sibling?: boolean }) => {
     if (savedContent !== undefined) markEdited(blockId, savedContent);
     const current = localBlocksRef.current;
     const idx = current.findIndex(b => b.id === blockId);
@@ -575,7 +579,7 @@ export default function PageView({
     // its FIRST CHILD so the subtree stays attached. Otherwise it's a sibling at the
     // same indent level, after the block's whole subtree. (Standard outliner split.)
     const childPositions = current.filter(b => b.parent_id === blockId).map(b => b.position);
-    const asChild = childPositions.length > 0 && !collapsedBlocksRef.current.has(blockId);
+    const asChild = !opts?.sibling && childPositions.length > 0 && !collapsedBlocksRef.current.has(blockId);
     const parentId = asChild ? blockId : (currentBlock.parent_id ?? undefined);
     let position: number;
     if (asChild) {
@@ -644,6 +648,12 @@ export default function PageView({
       }
       resolveTempId(tempId, created.id);
       undoStack.push({ type: 'create', blockId: created.id, pageId: page.id, newContent: contentAfterCursor, timestamp: Date.now() });
+      // Enter in a numbered block: the next item is numbered too (a list grows).
+      if (!asChild && !opts?.sibling && numberedRef.current.has(rid(blockId))) {
+        const newId = created.id;
+        setNumberedIds(prev => new Set(prev).add(newId));
+        try { await api.setProperty(newId, "block", LIST_TYPE_KEY, LIST_TYPE_NUMBER); } catch { /* shown as a bullet */ }
+      }
     });
   };
 
@@ -671,16 +681,153 @@ export default function PageView({
       }));
   };
 
+  /** A new empty block right after `blockId` and its subtree, at its level, with the caret in it. */
+  const insertBlockAfter = (blockId: string) => {
+    handleEnter(blockId, "", undefined, undefined, { sibling: true });
+    // Not a split: Backspace in the new block must not try to undo one.
+    lastSplitRef.current = null;
+  };
+  const insertBlockAfterRef = useRef(insertBlockAfter);
+  insertBlockAfterRef.current = insertBlockAfter;
+
+  /** Select just this block (out of any editor), as Escape does: Delete / Backspace remove it. */
+  const selectBlockOnly = (blockId: string) => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest?.(".ProseMirror, .cm-editor")) active.blur();
+    const idx = visibleRef.current.findIndex(b => b.id === blockId);
+    setSelectedBlockIds(new Set([blockId]));
+    setSelectionAnchor(idx >= 0 ? idx : null);
+  };
+
+  /** Put the caret in a block, or select it when it is a card (it has no editor). */
+  const focusOrSelect = (block: Block, pos: FocusPosition) => {
+    if (isCardBlock(block.content)) selectBlockOnly(block.id);
+    else focusBlockAt(block.id, pos);
+  };
+
+  /**
+   * Remove an empty block that has no children (Delete in it, Backspace in an empty
+   * first block, or after a card). Optimistic like the merge; one undo entry.
+   */
+  const removeEmptyBlock = (blockId: string) => {
+    const current = localBlocksRef.current;
+    pendingDeletesRef.current.set(blockId, Date.now());
+    setLocalBlocks(prev => prev.filter(b => b.id !== blockId));
+    enqueue(async () => {
+      try {
+        const mapped = current.map(b => ({ ...b, id: rid(b.id), parent_id: b.parent_id ? rid(b.parent_id) : b.parent_id }));
+        const restore = (await api.snapshotSubtrees([rid(blockId)], mapped)).filter(r => r.id === rid(blockId));
+        await api.deleteBlock(rid(blockId));
+        if (restore.length > 0) {
+          undoStack.push({ type: 'delete', blockId: rid(blockId), pageId: page.id, restore, timestamp: Date.now() });
+        }
+      } catch (e) {
+        console.error("removing an empty block failed:", e);
+        showToast("Could not delete the block — check connection.");
+        onRefreshPage();
+      }
+    });
+  };
+
+  // Delete in an empty block (no text at all): remove it, caret to the next block
+  // (or the previous one at the end of the page). The page's only block stays, and
+  // a block with children is left alone (deleting it would take them too).
+  const handleDeleteEmpty = (blockId: string): boolean => {
+    const current = localBlocksRef.current;
+    const idx = current.findIndex(b => b.id === blockId);
+    if (idx === -1 || current.length < 2) return false;
+    if (current.some(b => b.parent_id === blockId)) return false;
+    const next = current[idx + 1] ?? null;
+    const prev = current[idx - 1] ?? null;
+    removeEmptyBlock(blockId);
+    if (next) focusOrSelect(next, "start");
+    else if (prev) focusOrSelect(prev, "end");
+    return true;
+  };
+
+  // Back from a whiteboard (App: "minotes-board-closed"): select its block, so Enter
+  // starts a new block after it and Delete removes it. A new board's block is
+  // added when the board is first saved, so it may arrive a moment later.
+  const wantedBoardRef = useRef<{ wbId: string; closedAt: number } | null>(null);
+  const selectWantedBoard = () => {
+    const want = wantedBoardRef.current;
+    if (!want) return;
+    const age = Date.now() - want.closedAt;
+    if (age > 5000) { wantedBoardRef.current = null; return; }
+    const block = localBlocksRef.current.find(b => b.content.trim() === `{{whiteboard:${want.wbId}}}`);
+    if (!block) return;
+    wantedBoardRef.current = null;
+    // Just after the close, the caret the Escape put back (60 ms, above) gives way;
+    // a block that arrives later never takes the keyboard from someone typing.
+    if (age > 1500 && document.activeElement?.closest?.(".ProseMirror, .cm-editor, input, textarea")) return;
+    selectBlockOnly(block.id);
+    document.querySelector(`[data-block-id="${CSS.escape(block.id)}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+  const selectWantedBoardRef = useRef(selectWantedBoard);
+  selectWantedBoardRef.current = selectWantedBoard;
+  useEffect(() => {
+    const onClosed = (e: Event) => {
+      const wbId = (e as CustomEvent<string>).detail;
+      if (!wbId) return;
+      wantedBoardRef.current = { wbId, closedAt: Date.now() };
+      setTimeout(() => selectWantedBoardRef.current(), 120);
+    };
+    window.addEventListener("minotes-board-closed", onClosed);
+    return () => window.removeEventListener("minotes-board-closed", onClosed);
+  }, []);
+  useEffect(() => {
+    if (wantedBoardRef.current) setTimeout(() => selectWantedBoardRef.current(), 120);
+  }, [localBlocks]);
+
+  // A click in the space below the last block: put the caret in an empty last
+  // block, or start a new top-level block at the end of the page - the way to keep
+  // writing after a whiteboard or link-preview card, which can't take a caret.
+  const appendBlockAtEnd = () => {
+    setSelectedBlockIds(new Set());
+    setSelectionAnchor(null);
+    const current = localBlocksRef.current;
+    const tops = current.filter(b => !b.parent_id);
+    const lastTop = tops[tops.length - 1];
+    if (!lastTop) return;
+    const last = current[current.length - 1];
+    if (last.id === lastTop.id && isEmptyContent(last.content)) {
+      focusBlockAt(last.id, "end");
+      return;
+    }
+    insertBlockAfter(lastTop.id);
+  };
+
   const handleBackspaceAtStart = async (blockId: string, content: string) => {
     // Bug #20: use the freshest local block state, not the stale `blocks` closure,
     // so merging into the previous block doesn't overwrite its latest edit.
     const current = localBlocksRef.current;
     const idx = current.findIndex(b => b.id === blockId);
-    if (idx <= 0) return; // Can't merge first block
+    if (idx < 0) return;
+    const hasChildren = current.some(b => b.parent_id === blockId);
+    if (idx === 0) {
+      // Nothing to merge into. An empty first block (with blocks after it) goes,
+      // and the caret moves to the next block.
+      if (isEmptyContent(content) && !hasChildren && current.length > 1) {
+        removeEmptyBlock(blockId);
+        focusOrSelect(current[1], "start");
+      }
+      return;
+    }
     // Document-style indent: at the start of a NESTED block Backspace outdents it
     // (the editor checks this first; this covers a block shown without an editor).
     if (current[idx].parent_id) { handleOutdent(blockId); return; }
     const prevBlock = current[idx - 1];
+    // A whiteboard / link-preview card can't absorb text (it would stop being a
+    // card). An empty block after it is removed and the card selected (Backspace
+    // again deletes the card); a block with text stays as it is.
+    if (isCardBlock(prevBlock.content)) {
+      if (isEmptyContent(content) && !hasChildren) {
+        lastSplitRef.current = null;
+        removeEmptyBlock(blockId);
+        selectBlockOnly(prevBlock.id);
+      }
+      return;
+    }
     const merged = current[idx];
     // Capture now: block objects can be shared with the backend layer (the mock
     // returns its stored objects) and get mutated by the updateBlock below.
@@ -1672,6 +1819,108 @@ export default function PageView({
   onPageLinkClickRef.current = onPageLinkClick;
 
   // UX-013: Batch operations on multi-block selection
+  // ── Turn into (lib/turnInto.ts): task / checkbox / numbered / plain ──────────
+  // Numbered blocks carry a block property; which blocks those are is read once
+  // per page load (one batched call) and kept here, keyed by real block id.
+  const [numberedIds, setNumberedIds] = useState<Set<string>>(() => new Set());
+  const numberedRef = useRef(numberedIds);
+  numberedRef.current = numberedIds;
+  useEffect(() => {
+    let cancelled = false;
+    const ids = pageTree.blocks.map(b => b.id);
+    if (ids.length === 0) { setNumberedIds(new Set()); return; }
+    api.getPropertiesBatch(ids).then((map) => {
+      if (cancelled) return;
+      const s = new Set<string>();
+      for (const [id, props] of Object.entries(map)) {
+        if (props.some(p => p.key === LIST_TYPE_KEY && p.value === LIST_TYPE_NUMBER)) s.add(id);
+      }
+      setNumberedIds(s);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [pageTree]);
+  const listNumberMap = useMemo(
+    () => listNumbers(localBlocks.map(b => ({ id: rid(b.id), parent_id: b.parent_id ? rid(b.parent_id) : null })), numberedIds),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [localBlocks, numberedIds],
+  );
+
+  type BatchEdit = { id: string; oldContent: string; newContent: string };
+  type PropEdit = { id: string; key: string; oldValue: string | null; newValue: string | null };
+  /** Several blocks' text and properties changed in one step: local first, then saved, one undo entry. */
+  const applyBlockBatch = (edits: BatchEdit[], propEdits: PropEdit[]) => {
+    for (const e of edits) handleBlockUpdate(e.id, e.newContent);
+    if (propEdits.length) {
+      setNumberedIds(prev => {
+        const s = new Set(prev);
+        for (const p of propEdits) { if (p.newValue === null) s.delete(p.id); else s.add(p.id); }
+        return s;
+      });
+    }
+    const first = edits[0]?.id ?? propEdits[0]?.id;
+    enqueue(async () => {
+      try {
+        for (const p of propEdits) {
+          if (p.newValue === null) await api.deleteProperty(p.id, p.key);
+          else await api.setProperty(p.id, "block", p.key, p.newValue);
+        }
+        undoStack.push({
+          type: 'batch-update', blockId: rid(first!), pageId: page.id,
+          edits: edits.map(e => ({ ...e, id: rid(e.id) })), propEdits, timestamp: Date.now(),
+        });
+      } catch (e) {
+        console.error("turn into failed:", e);
+        showToast(`Couldn't change the blocks: ${errorMessage(e)}`);
+        onRefreshPage();
+      }
+    });
+  };
+
+  /** The blocks an action on `blockId` covers: the selection when it is part of it, else just that block. */
+  const actionTargets = (blockId: string | null): Block[] => {
+    const current = localBlocksRef.current;
+    const sel = selectedRef.current;
+    const ids = blockId && !sel.has(blockId) ? new Set([blockId]) : sel;
+    // Whiteboard / link-preview cards are not text items.
+    return current.filter(b => ids.has(b.id) && !isCardBlock(b.content));
+  };
+
+  const turnInto = (blockId: string | null, kind: TurnIntoKind) => {
+    const targets = actionTargets(blockId);
+    if (targets.length === 0) return;
+    const edits: BatchEdit[] = [];
+    const propEdits: PropEdit[] = [];
+    for (const b of targets) {
+      const next = turnIntoContent(b.content, kind);
+      if (next !== b.content) edits.push({ id: b.id, oldContent: b.content, newContent: next });
+      const realId = rid(b.id);
+      const was = numberedRef.current.has(realId);
+      const want = kind === "numbered" ? true : kind === "plain" ? false : was;
+      if (want !== was) {
+        propEdits.push({ id: realId, key: LIST_TYPE_KEY, oldValue: was ? LIST_TYPE_NUMBER : null, newValue: want ? LIST_TYPE_NUMBER : null });
+      }
+    }
+    if (edits.length === 0 && propEdits.length === 0) return;
+    applyBlockBatch(edits, propEdits);
+  };
+  const turnIntoRef = useRef(turnInto);
+  turnIntoRef.current = turnInto;
+  const turnIntoLive = useCallback((blockId: string, kind: TurnIntoKind) => turnIntoRef.current(blockId, kind), []);
+
+  // Ctrl+Enter on a selection: every selected block moves to the state after the
+  // first one's (none → TODO → DOING → DONE → none), so they stay in step.
+  const cycleSelectedTasks = () => {
+    const targets = actionTargets(null);
+    if (targets.length === 0) return;
+    const state = nextTaskState(targets[0].content);
+    const edits = targets
+      .map(b => ({ id: b.id, oldContent: b.content, newContent: withTaskState(b.content, state) }))
+      .filter(e => e.newContent !== e.oldContent);
+    if (edits.length) applyBlockBatch(edits, []);
+  };
+  const cycleSelectedTasksRef = useRef(cycleSelectedTasks);
+  cycleSelectedTasksRef.current = cycleSelectedTasks;
+
   const deleteSelected = useCallback(async () => {
     // Blocks created by a just-pressed Enter must exist before they can be deleted.
     await opQueueRef.current;
@@ -1773,6 +2022,9 @@ export default function PageView({
       // Keys typed inside an editor/input belong to that editor: Backspace must
       // delete a character, not every selected block; Ctrl+C copies the text.
       if (isEditingTarget(e.target)) return;
+      // A canvas (whiteboard, kanban, mind map) covers the page: its keys are its
+      // own. Delete on a board must never delete the selected board block below.
+      if (document.querySelector(".canvas-layer")) return;
       if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         deleteSelected();
@@ -1836,17 +2088,26 @@ export default function PageView({
           if (ensureRenderedRef.current(id)) setTimeout(scroll, 30); else scroll();
         }
       }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        cycleSelectedTasksRef.current();
+        return;
+      }
       if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && selectedBlockIds.size === 1) {
         e.preventDefault();
         const [id] = [...selectedBlockIds];
         setSelectedBlockIds(new Set());
         setSelectionAnchor(null);
-        blockRefs.current.get(id)?.focus("end");
+        // A whiteboard / link-preview card has no editor: Enter starts a new block after it.
+        const sel = localBlocksRef.current.find(b => b.id === id);
+        if (sel && isCardBlock(sel.content)) insertBlockAfterRef.current(id);
+        else blockRefs.current.get(id)?.focus("end");
       }
     };
     // A plain click into an editor ends the block selection (shift-click extends it).
+    // A right-click keeps it: the block menu then acts on the whole selection.
     const mouseHandler = (e: MouseEvent) => {
-      if (e.shiftKey) return;
+      if (e.shiftKey || e.button !== 0) return;
       if (isEditingTarget(e.target)) {
         setSelectedBlockIds(new Set());
         setSelectionAnchor(null);
@@ -1973,6 +2234,11 @@ export default function PageView({
       // out a level (exactly Shift+Tab); at the top level nothing moves.
       onEnterBlank={handleOutdent}
       onOutdentAtStart={handleOutdent}
+      onDeleteEmpty={handleDeleteEmpty}
+      onSelectBlock={selectBlockOnly}
+      onTurnInto={turnIntoLive}
+      turnIntoCount={selectedBlockIds.size}
+      listNumber={listNumberMap.get(rid(block.id))}
       onUndoMove={handleUndoMove}
       onEscape={handleEscape}
       onDuplicate={handleDuplicate}
@@ -2021,7 +2287,7 @@ export default function PageView({
       ? renderBlockItem(filteredVisibleBlocks[part.index], part.index)
       : <div key={`gap-${part.from}`} className="block-gap" aria-hidden="true" data-gap={`${part.from}-${part.to}`} style={{ height: prefix[part.to] - prefix[part.from] }} />);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filteredVisibleBlocks, renderLimit, selectedBlockIds, blockTreeInfo, collapsedBlocks, windowed, winStart, winEnd, activeBlockId, dragPinId, enterPinId]);
+  }, [filteredVisibleBlocks, renderLimit, selectedBlockIds, blockTreeInfo, collapsedBlocks, windowed, winStart, winEnd, activeBlockId, dragPinId, enterPinId, listNumberMap]);
 
   // Windowed: remember each shown block's height (for its spacer later), and keep
   // the view still when a block shown for the first time above it isn't as tall
@@ -2250,6 +2516,15 @@ export default function PageView({
       <div ref={scrollerRef} className={`content view-content markdown-source-view${windowed ? " is-windowed" : ""}`}>
         <div ref={listRef} className={`block-list ${getSettingsCached().fullTreeMode ? 'tree-mode' : ''}`}>
           {blockListItems}
+          {!zoomedBlockId && (windowed || renderLimit >= filteredVisibleBlocks.length) && (
+            <div
+              className="page-tail"
+              data-testid="page-tail"
+              onClick={appendBlockAtEnd}
+              title="Click to add a block"
+              aria-label="Add a block at the end of the page"
+            />
+          )}
 
           {!zoomedBlockId && (
             <>
@@ -2323,6 +2598,23 @@ export default function PageView({
             </>
           )}
         </div>
+        {selectedBlockIds.size > 0 && (
+          <div className="selection-bar" role="toolbar" aria-label="Selected blocks" data-testid="selection-bar"
+            onMouseDown={(e) => e.preventDefault()}>
+            <span className="selection-bar-count">{plural(selectedBlockIds.size, "block")} · Turn into</span>
+            {TURN_INTO.map((t) => (
+              <button
+                key={t.kind}
+                className="btn btn-sm"
+                data-testid={`selection-turn-${t.kind}`}
+                title={`${t.label}: ${t.hint}${t.kind === "task" ? " (Ctrl+Enter cycles the state)" : ""}`}
+                onClick={() => turnInto(null, t.kind)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       {linkPreview && (
         <LinkPreview

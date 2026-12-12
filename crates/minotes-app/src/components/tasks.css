@@ -114,14 +114,14 @@
   padding: 1px 6px;
   border-radius: 4px;
   border: none;
-  color: #1e1e2e;
+  color: var(--bg-primary);
   cursor: pointer;
   flex-shrink: 0;
 }
 
-.tasks-state-todo { background: #f9e2af; }
-.tasks-state-doing { background: #89b4fa; }
-.tasks-state-done { background: #a6e3a1; }
+.tasks-state-todo { background: var(--accent); }
+.tasks-state-doing { background: var(--warning); }
+.tasks-state-done { background: var(--success); }
 
 .tasks-text {
   flex: 1;

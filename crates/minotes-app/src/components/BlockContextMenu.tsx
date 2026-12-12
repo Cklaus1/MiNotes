@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { TABLE_ACTIONS, type TableAction } from "../editor/tables";
 import { useLayer } from "../lib/layers";
+import { TURN_INTO, type TurnIntoKind } from "../lib/turnInto";
 
 interface Props {
   x: number;
@@ -26,6 +27,10 @@ interface Props {
   onIndent?: () => void;
   /** Outdent one level (Shift+Tab); absent for a top-level block (shown disabled). */
   onOutdent?: () => void;
+  /** Turn this block (or the selection it belongs to) into a task, checkbox, numbered or plain item. */
+  onTurnInto?: (kind: TurnIntoKind) => void;
+  /** Blocks Turn into acts on (more than 1: the selection). */
+  turnIntoCount?: number;
 }
 
 export default function BlockContextMenu({
@@ -47,6 +52,8 @@ export default function BlockContextMenu({
   onSaveAsTemplate,
   onIndent,
   onOutdent,
+  onTurnInto,
+  turnIntoCount = 1,
 }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -185,6 +192,25 @@ export default function BlockContextMenu({
       <button className="block-context-menu-item" onClick={handleToggleTodo}>
         Toggle TODO
       </button>
+      {onTurnInto && (
+        <>
+          <div className="block-context-menu-sep" />
+          <div className="block-context-menu-label" data-testid="turn-into-label">
+            {turnIntoCount > 1 ? `Turn ${turnIntoCount} blocks into` : "Turn into"}
+          </div>
+          {TURN_INTO.map((t) => (
+            <button
+              key={t.kind}
+              className="block-context-menu-item"
+              data-action={`turn-into-${t.kind}`}
+              onClick={() => { onClose(); onTurnInto(t.kind); }}
+            >
+              {t.label}
+              <span className="block-context-menu-hint">{t.hint}</span>
+            </button>
+          ))}
+        </>
+      )}
       {onToggleFlashcard && (
         <button
           className="block-context-menu-item"

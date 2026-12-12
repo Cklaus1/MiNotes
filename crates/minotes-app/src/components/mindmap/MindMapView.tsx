@@ -923,7 +923,9 @@ function MindMapInner({ pageId, pageTitle, isJournal, journalDate, blocks, onClo
               const d = node.data as unknown as MindMapNodeData;
               if (d.isRoot) return "#89b4fa";
               if (d.todoState === "done") return "#a6e3a1";
-              if (d.todoState === "todo") return "#f9e2af";
+              // Same palette as the pills and the kanban: TODO blue, DOING yellow.
+              if (d.todoState === "todo") return "#89b4fa";
+              if (d.todoState === "doing") return "#f9e2af";
               return "#585b70";
             }}
             maskColor="rgba(0,0,0,0.2)"

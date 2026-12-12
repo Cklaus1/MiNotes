@@ -175,7 +175,7 @@ export function tailPath(p: string, max = 34): string {
 export const DESKTOP_CAPABILITIES: api.PlatformCapabilities = {
   platform: "desktop", mobile: false, app_storage: false, choose_location: true, open_folder: true,
   reveal_folder: true, move_to_folder: true, outside_edits: true, mirror_always: true,
-  import_from_files: true, keychain: true, notebook_zip: true,
+  import_from_files: true, keychain: true, notebook_zip: true, native_file_drop: true,
 };
 
 let capsPromise: Promise<api.PlatformCapabilities> | null = null;

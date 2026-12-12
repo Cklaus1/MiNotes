@@ -43,7 +43,11 @@ export function suggestKeys(keys: readonly string[], typed: string, exclude: rea
  * the database but are never drawn or suggested; `import_source` ("evernote",
  * "obsidian"…) is the readable one and stays visible.
  */
-const INTERNAL_KEYS = new Set(["import_hash", "import_src_hash", "import_ref", "import_run", "import_origin", "import_report"]);
+const INTERNAL_KEYS = new Set([
+  "import_hash", "import_src_hash", "import_ref", "import_run", "import_origin", "import_report",
+  // A numbered block (Turn into → Numbered, lib/turnInto.ts): drawn as its number.
+  "logseq.order-list-type",
+]);
 
 export function isInternalProperty(key: string): boolean {
   return INTERNAL_KEYS.has(key);

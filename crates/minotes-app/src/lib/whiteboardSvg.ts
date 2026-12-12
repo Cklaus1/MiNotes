@@ -1,6 +1,7 @@
 // Whiteboard → standalone SVG (Export ▾ → SVG). The whole board, not just the
 // viewport, in vector form. Kept out of Whiteboard.tsx (components-only exports).
 import { isRemoteSrc } from "./remoteImages";
+import { arrowHeadLength, arrowWidth } from "./whiteboardStroke";
 
 type Pt = { x: number; y: number };
 export interface SvgBoard {
@@ -8,7 +9,7 @@ export interface SvgBoard {
   lines?: Array<{ points: Pt[]; color: string; width: number }>;
   images?: Array<{ x: number; y: number; width: number; height: number; dataUrl: string }>;
   texts?: Array<{ x: number; y: number; text: string; color: string; size: "S" | "M" | "L"; callout: boolean }>;
-  arrows?: Array<{ x1: number; y1: number; x2: number; y2: number; color: string }>;
+  arrows?: Array<{ x1: number; y1: number; x2: number; y2: number; color: string; width?: number }>;
   boxes?: Array<{ x: number; y: number; width: number; height: number; color: string }>;
 }
 
@@ -65,10 +66,11 @@ export function boardToSvg(b: SvgBoard, style: SvgStyle, pad = 40): string | nul
   }
   for (const a of b.arrows ?? []) {
     const c = esc(style.ink(a.color));
-    const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1), hl = 12;
+    const aw = arrowWidth(a);
+    const ang = Math.atan2(a.y2 - a.y1, a.x2 - a.x1), hl = arrowHeadLength(aw);
     const p1 = `${n(a.x2 - hl * Math.cos(ang - Math.PI / 6))},${n(a.y2 - hl * Math.sin(ang - Math.PI / 6))}`;
     const p2 = `${n(a.x2 - hl * Math.cos(ang + Math.PI / 6))},${n(a.y2 - hl * Math.sin(ang + Math.PI / 6))}`;
-    out.push(`<line x1="${n(a.x1)}" y1="${n(a.y1)}" x2="${n(a.x2)}" y2="${n(a.y2)}" stroke="${c}" stroke-width="2" stroke-linecap="round"/>`);
+    out.push(`<line x1="${n(a.x1)}" y1="${n(a.y1)}" x2="${n(a.x2)}" y2="${n(a.y2)}" stroke="${c}" stroke-width="${n(aw)}" stroke-linecap="round"/>`);
     out.push(`<polygon points="${n(a.x2)},${n(a.y2)} ${p1} ${p2}" fill="${c}"/>`);
   }
   for (const t of b.texts ?? []) {

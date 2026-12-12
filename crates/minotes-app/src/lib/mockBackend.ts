@@ -1458,7 +1458,7 @@ const handlers: Record<string, (args: any) => any> = {
   get_platform_capabilities: () => ({
     platform: "browser", mobile: false, app_storage: false, choose_location: true, open_folder: true,
     reveal_folder: true, move_to_folder: true, outside_edits: true, mirror_always: true,
-    import_from_files: true, keychain: true, notebook_zip: true,
+    import_from_files: true, keychain: true, notebook_zip: true, native_file_drop: true,
   }),
   export_notebook_zip: ({ key, dest }: { key?: string | null; dest?: string | null }) => {
     const k = key ?? currentNotebook;
