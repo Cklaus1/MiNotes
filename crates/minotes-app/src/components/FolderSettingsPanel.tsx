@@ -1,9 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import * as api from "../lib/api";
 import type { FolderTree } from "../lib/api";
-import { showUndoToast } from "../lib/toast";
+import { showToast, showUndoToast } from "../lib/toast";
+import { confirmDialog } from "../lib/confirm";
 import { useEscapeToClose } from "../lib/escapeStack";
 import { folderNameConflict } from "../lib/folderNames";
+import { prettyPath, useCapabilities } from "../lib/notebooks";
+import { errorMessage } from "../lib/errors";
+import Icon from "./Icon";
 
 interface Props {
   folderId: string;
@@ -22,6 +26,8 @@ export default function FolderSettingsPanel({ folderId, onClose, onRefresh, onOp
   const [pageCount, setPageCount] = useState(0);
   const [closing, setClosing] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const caps = useCapabilities();
   const panelRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef("");
   const folderRef = useRef<FolderTree | null>(null);
@@ -129,6 +135,42 @@ export default function FolderSettingsPanel({ folderId, onClose, onRefresh, onOp
     });
   };
 
+  const isLinkedRoot = !!folder.linked_root_id && folder.linked_root_id === folder.id;
+  const isLinkedSubfolder = !!folder.linked_root_id && folder.linked_root_id !== folder.id;
+
+  const handleUnlink = async () => {
+    const ok = await confirmDialog({
+      title: `Unlink “${folder.name}”?`,
+      message: `Removes this linked folder and its indexed pages from MiNotes. Your files at ${folder.linked_path ?? "its disk location"} will NOT be modified or deleted.`,
+      confirmLabel: "Unlink folder",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.unlinkFolder(folderId);
+      onClose();
+      refreshSidebar();
+      showToast(`Unlinked “${folder.name}” — files on disk were left untouched`);
+    } catch (e) {
+      showToast(`Couldn't unlink: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleResync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const rep = await api.syncLinkedFolder(folderId);
+      refreshSidebar();
+      const changed = rep.outside.imported.length + rep.outside.created.length + rep.files_written;
+      showToast(changed > 0 ? `Synced “${folder.name}” (${changed} updated)` : `“${folder.name}” is up to date`);
+    } catch (e) {
+      showToast(`Sync failed: ${errorMessage(e)}`);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div ref={panelRef} className={`folder-settings-panel ${closing ? "folder-settings-closing" : ""}`}>
       <div className="folder-settings-header">
@@ -142,10 +184,12 @@ export default function FolderSettingsPanel({ folderId, onClose, onRefresh, onOp
           <input
             className="folder-settings-name-input"
             value={name}
+            disabled={isLinkedSubfolder}
+            title={isLinkedSubfolder ? "Subfolder names match the directory on disk" : isLinkedRoot ? "Display label in MiNotes (never renames disk folder)" : undefined}
             onChange={e => { setName(e.target.value); setNameError(null); }}
             onBlur={handleRename}
             onKeyDown={e => { if (e.key === "Enter") handleRename(); }}
-            aria-label="Project name"
+            aria-label={isLinkedRoot ? "Linked folder label" : "Project name"}
             aria-invalid={!!nameError}
             aria-describedby={nameError ? "folder-name-error" : undefined}
           />
@@ -153,6 +197,46 @@ export default function FolderSettingsPanel({ folderId, onClose, onRefresh, onOp
             <div id="folder-name-error" className="inline-field-error" role="alert">{nameError}</div>
           )}
         </div>
+
+        {folder.linked_path && (
+          <>
+            <div className="folder-settings-sep" />
+            <div className="folder-settings-section" data-testid="folder-settings-linked">
+              <div className="folder-settings-section-title">
+                <Icon name="link" size={13} /> Linked Folder
+              </div>
+              <div className="folder-settings-row folder-settings-row-stack">
+                <code className="folder-settings-linked-path" title={folder.linked_path}>
+                  {prettyPath(folder.linked_path)}
+                </code>
+                <span className="folder-settings-value-muted">
+                  {folder.linked_missing
+                    ? "Folder not found on disk right now (moved or unmounted drive?)."
+                    : "Synced two-way in place · Clean Markdown · Excluded from notebook mirror."}
+                </span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-sm"
+                    onClick={handleResync}
+                    disabled={syncing}
+                    data-testid="folder-settings-resync"
+                  >
+                    <Icon name="refresh" size={13} /> {syncing ? "Syncing…" : "Resync now"}
+                  </button>
+                  {caps.reveal_folder && !folder.linked_missing && (
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => api.openLinkedFolder(folderId).catch(e => showToast(errorMessage(e)))}
+                      data-testid="folder-settings-open-disk"
+                    >
+                      <Icon name="folderOpen" size={13} /> Open folder
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="folder-settings-sep" />
 
@@ -225,22 +309,39 @@ export default function FolderSettingsPanel({ folderId, onClose, onRefresh, onOp
         {/* Danger Zone */}
         <div className="folder-settings-section">
           <div className="folder-settings-section-title danger">Danger Zone</div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button className="btn btn-sm" onClick={async () => {
-              const count = await api.archiveFolder(folderId);
-              refreshSidebar();
-              softClose();
-              showUndoToast(`"${name}" archived (${count} pages)`, async () => {
-                await api.unarchiveFolder(folderId);
+          {isLinkedRoot ? (
+            <div className="folder-settings-row folder-settings-row-stack">
+              <span className="folder-settings-value-muted">
+                Unlinking removes this folder from MiNotes and leaves all files on disk untouched.
+              </span>
+              <div>
+                <button className="btn btn-sm btn-danger" onClick={handleUnlink} data-testid="folder-settings-unlink">
+                  Unlink folder…
+                </button>
+              </div>
+            </div>
+          ) : isLinkedSubfolder ? (
+            <span className="folder-settings-value-muted">
+              This subfolder is mirrored from a linked folder on disk. Unlink from the root linked folder to disconnect it.
+            </span>
+          ) : (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn btn-sm" onClick={async () => {
+                const count = await api.archiveFolder(folderId);
                 refreshSidebar();
-              });
-            }}>
-              Archive
-            </button>
-            <button className="btn btn-sm btn-danger" onClick={handleTrash}>
-              Delete
-            </button>
-          </div>
+                softClose();
+                showUndoToast(`"${name}" archived (${count} pages)`, async () => {
+                  await api.unarchiveFolder(folderId);
+                  refreshSidebar();
+                });
+              }}>
+                Archive
+              </button>
+              <button className="btn btn-sm btn-danger" onClick={handleTrash}>
+                Delete
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
