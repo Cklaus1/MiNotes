@@ -82,6 +82,10 @@ const ICONS = {
   highlighter: ["m9 11-6 6v3h9l3-3", "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"],
   "chevron-down": ["m6 9 6 6 6-6"],
   "chevron-right": ["m9 18 6-6-6-6"],
+  // Google Keep Superpowers Wave 2: mic (voice), bell (reminder), camera.
+  mic: ["r:9,2,6,12,3", "M5 10v2a7 7 0 0 0 14 0v-2", "M12 19v3", "M8 22h8"],
+  bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.94 1.94 0 0 0 3.4 0"],
+  camera: ["r:3,7,18,14,2", "M8 4l1.5-2h5L16 4", "c:12,13,4"],
 } as const;
 
 export type IconName = keyof typeof ICONS;

@@ -1704,6 +1704,7 @@ export default function App() {
               onClose={closeMainView}
               onTrashPages={trashPages}
               onChanged={() => { refresh(); window.dispatchEvent(new Event("minotes-sidebar-refresh")); }}
+              onNewSketch={(pageId) => { setMainView(null); openPage(pageId).then(() => openNewWhiteboard(pageId)).catch(() => {}); }}
             />
           ) : mainView === "trash" || mainView === "archive" ? (
             <TrashView

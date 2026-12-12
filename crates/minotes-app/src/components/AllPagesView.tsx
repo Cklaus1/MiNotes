@@ -21,6 +21,8 @@ interface Props {
   onTrashPages?: (pages: Array<{ id: string; title: string }>) => Promise<void> | void;
   /** Something changed (pinned, moved, archived): sidebar and counts refresh. */
   onChanged?: () => void;
+  /** Open a brand-new whiteboard sketch attached to the given page (Keep 1-click Draw). */
+  onNewSketch?: (pageId: string) => void;
 }
 
 type SortField = "title" | "project" | "created_at" | "updated_at";
@@ -68,7 +70,7 @@ function projectPaths(tree: FolderTreeRoot | null): Array<{ id: string; path: st
  * bulk actions on the ticked rows (move to a project, pin, archive, trash);
  * the keyboard moves between rows (↑/↓, Space ticks, Enter opens, Del trashes).
  */
-export default function AllPagesView({ activePageId, onPageClick, onClose, onTrashPages, onChanged }: Props) {
+export default function AllPagesView({ activePageId, onPageClick, onClose, onTrashPages, onChanged, onNewSketch }: Props) {
   const [pages, setPages] = useState<Page[] | null>(null);
   const [treeData, setTreeData] = useState<FolderTreeRoot | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
@@ -332,7 +334,7 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
         </div>
         <button className="btn btn-sm tasks-close" onClick={onClose} title="Close (Esc)" aria-label="Close All Pages"><Icon name="x" size={14} /></button>
       </div>
-      <KeepQuickCapture onCreated={() => { changed(); }} />
+      <KeepQuickCapture onCreated={() => { changed(); }} onNewSketch={onNewSketch} />
       {viewMode === "list" && chosen.length > 0 && (
         <div className="all-pages-bulk" role="toolbar" aria-label="Selected pages" data-testid="all-pages-bulk">
           <span className="all-pages-bulk-count">{chosen.length} selected</span>

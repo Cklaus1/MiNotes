@@ -2,7 +2,14 @@ import { describe, it, expect } from "vitest";
 import {
   KEEP_CARD_COLORS,
   buildQuickCaptureBlocks,
+  computeReminderPreset,
   deriveQuickTitle,
+  extractAudioSrc,
+  extractHashtags,
+  extractImageSrc,
+  extractWhiteboardId,
+  formatReminderLabel,
+  matchesKeepFilter,
   normalizeCardColor,
   parseChecklistBlock,
   sortKeepPages,
@@ -81,5 +88,50 @@ describe("keepModel (Google Keep Mode helpers)", () => {
     );
     expect(pinned.map((p) => p.id)).toEqual(["c"]);
     expect(others.map((p) => p.id)).toEqual(["a", "b"]);
+  });
+
+  it("extracts image, audio, whiteboard, and #hashtag signals and evaluates filter chips", () => {
+    const hash = "a".repeat(64);
+    expect(extractImageSrc(`![receipt](attachment:${hash}/receipt.png)`)).toBe(
+      `attachment:${hash}/receipt.png`,
+    );
+    expect(extractAudioSrc(`[voice](attachment:${hash}/voice.webm)`)).toBe(
+      `attachment:${hash}/voice.webm`,
+    );
+    expect(extractWhiteboardId("{{whiteboard:wb_123}}")).toBe("wb_123");
+    expect(
+      extractHashtags([
+        { content: "Lunch receipt #Work #Expenses" },
+        { content: "Follow up #work" },
+      ]),
+    ).toEqual(["expenses", "work"]);
+
+    const sig = {
+      pinned: true,
+      hasChecklist: false,
+      hasImage: true,
+      hasAudio: false,
+      hasSketch: true,
+      hasReminder: true,
+      tags: ["expenses", "work"],
+    };
+    expect(matchesKeepFilter("all", sig)).toBe(true);
+    expect(matchesKeepFilter("images", sig)).toBe(true);
+    expect(matchesKeepFilter("checklists", sig)).toBe(false);
+    expect(matchesKeepFilter("tag:expenses", sig)).toBe(true);
+    expect(matchesKeepFilter("tag:personal", sig)).toBe(false);
+  });
+
+  it("computes Keep reminder presets and human labels deterministically", () => {
+    const morning = new Date(2026, 11, 12, 10, 15); // Sat Dec 12 2026 10:15
+    expect(computeReminderPreset("later_today", morning)).toBe("2026-12-12T18:00");
+    expect(computeReminderPreset("tomorrow_morning", morning)).toBe("2026-12-13T08:00");
+    expect(computeReminderPreset("next_week", morning)).toBe("2026-12-14T08:00"); // Next Monday
+
+    const evening = new Date(2026, 11, 12, 19, 0);
+    expect(computeReminderPreset("later_today", evening)).toBe("2026-12-13T08:00");
+
+    expect(formatReminderLabel("2026-12-12T18:00", morning)).toContain("Today");
+    expect(formatReminderLabel("2026-12-13T08:00", morning)).toContain("Tomorrow");
   });
 });
