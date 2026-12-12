@@ -72,6 +72,7 @@ import MediaHost from "./components/MediaHost";
 // ── Navigation (UX Wave 4) ──
 import AllPagesView from "./components/AllPagesView";
 import TrashView from "./components/TrashView";
+import ProductivitySuiteView from "./components/ProductivitySuiteView";
 import { cancelNavStep, noteLocation, setNavExecutor, takePendingNav, goBack, goForward, goToCurrent, navHistorySnapshot, setPendingNav, useNavHistory, type NavEntry } from "./lib/navHistory";
 import { useAppCommands } from "./lib/appCommands";
 // ── Tabs (PRD-tabs) ──
@@ -147,6 +148,7 @@ export default function App() {
   // A view shown in place of the page (the page stays open underneath): Tasks
   // (sidebar TODO badge), All Pages, Trash, Archive.
   const [mainView, setMainView] = useState<MainView>(null);
+  const [showSuite, setShowSuite] = useState(false);
   const showTasks = mainView === "tasks";
 
   // Git Sync state: the shared status lives in lib/syncStatus (chip, Settings).
@@ -1569,26 +1571,29 @@ export default function App() {
         onToggleSidebar={toggleSidebar}
         activePage={activePage?.page ?? null}
         stats={stats}
-        onPageClick={(id) => { if (drawerWidth) setDrawerOpen(false); setMainView(null); return openPage(id); }}
+        onPageClick={(id) => { if (drawerWidth) setDrawerOpen(false); setShowSuite(false); setMainView(null); return openPage(id); }}
         onCreatePage={createPage}
         onDeletePage={deletePage}
-        onJournalClick={(date?: string) => openJournal(date)}
+        onJournalClick={(date?: string) => { setShowSuite(false); openJournal(date); }}
         onSearchClick={() => setOpenPanel("search")}
-        onGraphClick={() => setCanvasMode(prev => prev === "graph" ? null : "graph")}
-        onMindmapClick={() => { if (activePage) setCanvasMode(prev => prev === "mindmap" ? null : "mindmap"); }}
+        onGraphClick={() => { setShowSuite(false); setCanvasMode(prev => prev === "graph" ? null : "graph"); }}
+        onMindmapClick={() => { setShowSuite(false); if (activePage) setCanvasMode(prev => prev === "mindmap" ? null : "mindmap"); }}
         onWhiteboardClick={() => {
+          setShowSuite(false);
           if (activePage) openNewWhiteboard(activePage.page.id);
         }}
-        onKanbanClick={() => { if (activePage) setCanvasMode(prev => prev === "kanban" ? null : "kanban"); }}
-        onPagesClick={() => { setCanvasMode(null); setMainView(v => v === "pages" ? null : "pages"); }}
-        onTrashClick={() => { setCanvasMode(null); setMainView(v => v === "trash" ? null : "trash"); }}
-        onArchiveClick={() => { setCanvasMode(null); setMainView(v => v === "archive" ? null : "archive"); }}
+        onKanbanClick={() => { setShowSuite(false); if (activePage) setCanvasMode(prev => prev === "kanban" ? null : "kanban"); }}
+        onPagesClick={() => { setShowSuite(false); setCanvasMode(null); setMainView(v => v === "pages" ? null : "pages"); }}
+        onTrashClick={() => { setShowSuite(false); setCanvasMode(null); setMainView(v => v === "trash" ? null : "trash"); }}
+        onArchiveClick={() => { setShowSuite(false); setCanvasMode(null); setMainView(v => v === "archive" ? null : "archive"); }}
+        onSuiteClick={() => { setCanvasMode(null); setMainView(null); setShowSuite(v => !v); }}
         activeView={mainView}
         onSettingsClick={() => setOpenPanel(prev => prev === "settings" ? null : "settings")}
         onFolderSettings={(id) => setFolderSettingsId(prev => prev === id ? null : id)}
         onReviewClick={() => setOpenPanel("review")}
         onTodoBadgeClick={() => {
           if (getSettings().ai?.todoExtraction === false) return; // Settings → AI → TODO extraction off
+          setShowSuite(false);
           setCanvasMode(null);
           setMainView("tasks");
         }}
@@ -1710,6 +1715,11 @@ export default function App() {
               kind={mainView}
               onOpenPage={(id) => { setMainView(null); openPage(id).catch(() => {}); }}
               onClose={closeMainView}
+              onChanged={() => { refresh(); window.dispatchEvent(new Event("minotes-sidebar-refresh")); }}
+            />
+          ) : showSuite ? (
+            <ProductivitySuiteView
+              onClose={() => setShowSuite(false)}
               onChanged={() => { refresh(); window.dispatchEvent(new Event("minotes-sidebar-refresh")); }}
             />
           ) : showTasks ? (

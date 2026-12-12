@@ -134,6 +134,7 @@ interface Props {
   /** Open the Trash / Archive views in the main pane. */
   onTrashClick?: () => void;
   onArchiveClick?: () => void;
+  onSuiteClick?: () => void;
   /** The main-pane view shown (marks Trash / Archive / Pages as current). */
   activeView?: string | null;
 }
@@ -141,7 +142,7 @@ interface Props {
 export default function Sidebar({
   activePage, stats, onPageClick, onCreatePage, onDeletePage,
   onJournalClick, onSearchClick, onGraphClick, onMindmapClick, onWhiteboardClick, onKanbanClick, onPagesClick, onSettingsClick, onFolderSettings, onTodoBadgeClick, tasksOpen, selectedJournalDate, activeMode, refreshKey,
-  onReviewClick, onToggleSidebar, onTrashClick, onArchiveClick, activeView,
+  onReviewClick, onToggleSidebar, onTrashClick, onArchiveClick, onSuiteClick, activeView,
 }: Props) {
   const [newTitle, setNewTitle] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -788,6 +789,11 @@ export default function Sidebar({
           <button className={`stats-mode-btn ${activeMode === "pages" ? "active" : ""}`} {...viewOpenProps("pages", onPagesClick)} title="All Pages">
             <Icon name="pages" size={18} /><span>Pages</span>
           </button>
+          {onSuiteClick && (
+            <button className="stats-mode-btn" onClick={onSuiteClick} title="Productivity Suite">
+              <Icon name="sparkles" size={18} /><span>Suite</span>
+            </button>
+          )}
         </div>
       </div>
       {linkTarget && (

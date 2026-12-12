@@ -37,6 +37,7 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; highlight: api.Highlight } | null>(null);
   const [pageInput, setPageInput] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [acroFormFields, setAcroFormFields] = useState<Array<{ id: string; type: "text" | "checkbox"; rect: { x: number; y: number; w: number; h: number }; value: string; checked: boolean }>>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -133,6 +134,35 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
       if (cancelled) return;
       await textLayer?.render();
       if (textDiv && !cancelled) textDiv.dataset.ready = "1";
+
+      // Detect AcroForm fields (fillable PDF forms)
+      try {
+        const annotations = await page.getAnnotations();
+        const formFields: typeof acroFormFields = [];
+        for (const ann of annotations) {
+          if (ann.fieldType === "Tx" || ann.fieldType === "Btn" || ann.subtype === "Widget") {
+            const rect = (ann as any).rect;
+            if (rect && Array.isArray(rect) && rect.length === 4) {
+              const fieldType = ann.fieldType === "Btn" ? "checkbox" : "text";
+              const [vx1, vy1, vx2, vy2] = viewport.convertToViewportRectangle(rect);
+              const x = Math.min(vx1, vx2);
+              const y = Math.min(vy1, vy2);
+              const w = Math.max(12, Math.abs(vx2 - vx1));
+              const h = Math.max(12, Math.abs(vy2 - vy1));
+              formFields.push({
+                id: String((ann as any).id ?? `${pageNum}-${formFields.length}`),
+                type: fieldType as "text" | "checkbox",
+                rect: { x, y, w, h },
+                value: String((ann as any).fieldValue ?? ""),
+                checked: (ann as any).fieldValue === "On" || (ann as any).fieldValue === "Yes",
+              });
+            }
+          }
+        }
+        if (!cancelled) setAcroFormFields(formFields);
+      } catch {
+        if (!cancelled) setAcroFormFields([]);
+      }
     };
 
     renderPage().catch((err) => {
@@ -409,6 +439,35 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
               onClick={handleOverlayClick}
               onContextMenu={handleContextMenu}
             />
+            {acroFormFields.length > 0 && (
+              <div className="pdf-acroform-layer" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
+                {acroFormFields.map((f) => (
+                  <div key={f.id} style={{ position: "absolute", left: f.rect.x, top: f.rect.y, width: f.rect.w, height: f.rect.h, pointerEvents: "auto" }}>
+                    {f.type === "checkbox" ? (
+                      <input
+                        type="checkbox"
+                        checked={f.checked}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAcroFormFields((prev) => prev.map((it) => (it.id === f.id ? { ...it, checked } : it)));
+                        }}
+                        style={{ width: "100%", height: "100%", margin: 0 }}
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        value={f.value}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setAcroFormFields((prev) => prev.map((it) => (it.id === f.id ? { ...it, value } : it)));
+                        }}
+                        style={{ width: "100%", height: "100%", border: "1px solid rgba(0,0,0,0.3)", background: "rgba(255,255,255,0.72)", boxSizing: "border-box", padding: "0 2px" }}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
