@@ -2179,7 +2179,7 @@ is "Every key landed in the deep block (database)" "$(db w22 "select count(*) fr
 # ═══════════════════════════════════════════════
 journey "D24. Indent like a document, with the real keyboard (option B)"
 # Real X keys (xdotool): type, Tab, Enter on an empty child (outdents), Enter on
-# an empty top-level line (stays), Backspace at the start of a nested line
+# an empty top-level line (leaves a gap, new line below; Backspace takes it back), Backspace at the start of a nested line
 # (outdents, text intact), Shift+Tab (GDK ISO_Left_Tab), Ctrl+Z after an Enter
 # outdent. The stored outline (parent ids) is read straight from SQLite.
 # ═══════════════════════════════════════════════
@@ -2205,7 +2205,9 @@ D1=$(ui24)
 "$DC" key Return; sleep 0.8
 is "Child line, then outdented by the second Enter" "$D1 → $(ui24)" "0,1,1 → 0,1,0"
 "$DC" key Return; sleep 0.8
-is "A third Enter on the empty top-level line adds nothing" "$(ui24)" "0,1,0"
+is "A third Enter on the empty top-level line leaves it as a gap, new line below" "$(ui24)" "0,1,0,0"
+"$DC" key BackSpace; sleep 0.8
+is "Backspace at the start of the new line takes the gap away" "$(ui24)" "0,1,0"
 "$DC" type "Next24"; sleep 0.3; "$DC" key Escape; sleep 1.5
 is "Stored: Next24 is a top-level block after Topic24's child" "$(outline24)" "Topic24<-|Detail24<Topic24|Next24<-"
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../lib/api";
-import { buildStatusModel, statusOfColumn, withStatus, STATUS_COLUMNS } from "./kanbanModel";
+import { buildKanbanModel, buildStatusModel, statusOfColumn, withStatus, STATUS_COLUMNS } from "./kanbanModel";
 
 const blk = (id: string, content: string, parent_id?: string): Block =>
   ({ id, page_id: "p", content, parent_id, position: 0, created_at: "", updated_at: "" } as unknown as Block);
@@ -24,5 +24,17 @@ describe("kanban: group by status", () => {
     expect(withStatus("DONE x", null)).toBe("x");
     expect(statusOfColumn(STATUS_COLUMNS[2].id)).toBe("done");
     expect(statusOfColumn("other")).toBeNull();
+  });
+});
+
+describe("kanban: empty lines", () => {
+  it("an empty line in a column is a gap in the outline, not a blank card", () => {
+    const m = buildKanbanModel([
+      blk("h", "## Doing"), blk("a", "first", "h"), blk("g", "  ", "h"), blk("b", "second", "h"),
+      blk("top-gap", ""), blk("loose", "loose note"),
+    ], "Board", new Set());
+    expect((m.cardsByColumn.get("h") ?? []).map((b) => b.id)).toEqual(["a", "b"]);
+    expect(m.columnOfCard.has("g")).toBe(false);
+    expect(m.unsorted.map((b) => b.id)).toEqual(["loose"]);
   });
 });
