@@ -253,8 +253,8 @@ export function useAppCommands(d: AppCommandDeps): void {
       { id: "toggle-theme", label: "Toggle Theme", shortcut: "Ctrl+Shift+T", keywords: "dark light", run: () => toggleTheme() },
       {
         id: "switch-theme",
-        label: "Switch Theme…",
-        keywords: "dark light light2 macos custom appearance colors",
+        label: "Choose Theme…",
+        keywords: "switch dark light light2 macos custom appearance colors",
         pick: {
           placeholder: "Choose a theme…",
           items: () => {
