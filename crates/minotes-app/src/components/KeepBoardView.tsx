@@ -1,7 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import type { Block, Page } from "../lib/api";
 import * as api from "../lib/api";
-import { displaySrc } from "../lib/attachments";
+import { attachmentMarkdown, displaySrc, storeFile } from "../lib/attachments";
+import { buildAutoTidyPlan, type AutoTidyPlan } from "../lib/keepAutoTidy";
+import { parseGoogleKeepTakeout } from "../lib/keepTakeout";
 import {
   KEEP_CARD_COLORS,
   KEEP_CARD_THEMES,
@@ -98,6 +100,9 @@ export default function KeepBoardView({
   const [expandedDone, setExpandedDone] = useState<Record<string, boolean>>({});
   const [activeFilter, setActiveFilter] = useState<KeepFilterKind>("all");
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
+  const [tidyPlan, setTidyPlan] = useState<AutoTidyPlan | null>(null);
+  const [importingKeep, setImportingKeep] = useState(false);
+  const keepImportRef = useRef<HTMLInputElement>(null);
   const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
   const [draggingBlock, setDraggingBlock] = useState<{ pageId: string; blockId: string } | null>(null);
   const swipeRef = useRef<{ id: string; startX: number; startY: number } | null>(null);
@@ -492,6 +497,86 @@ export default function KeepBoardView({
     const ids = Array.from(selectedIds);
     for (const id of ids) await onArchive(id);
     setSelectedIds(new Set());
+  };
+
+  const handleOpenAutoTidy = () => {
+    const tidyNotes = visiblePages.map((p) => {
+      const blocks = blocksByPage[p.id] ?? [];
+      return {
+        id: p.id,
+        title: p.title,
+        content: blocks.map((b) => b.content).join("\n"),
+        tags: extractHashtags(blocks),
+      };
+    });
+    setTidyPlan(buildAutoTidyPlan(tidyNotes));
+  };
+
+  const handleApplyAutoTidy = async () => {
+    if (!tidyPlan) return;
+    let applied = 0;
+    try {
+      for (const cand of tidyPlan.checklistCandidates.slice(0, 10)) {
+        await handleToggleCheckboxes(cand.note.id);
+        applied++;
+      }
+      for (const cl of tidyPlan.clusters.slice(0, 6)) {
+        for (const n of cl.notes) {
+          if (!n.tags.includes(cl.topic)) {
+            await api.createBlock(n.id, `#${cl.topic}`).catch(() => {});
+            applied++;
+          }
+        }
+      }
+      setTidyPlan(null);
+      onChanged?.();
+      showToast(applied ? `Mel Auto-Tidy applied ${applied} cleanups` : "Board is already tidy!");
+    } catch (e) {
+      showToast(`Auto-Tidy error: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleImportKeepFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setImportingKeep(true);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const res = await parseGoogleKeepTakeout(bytes, file.name);
+      let imported = 0;
+      for (const n of res.notes.slice(0, 200)) {
+        let pg: api.Page;
+        try {
+          pg = await api.createPage(n.title);
+        } catch {
+          pg = await api.createPage(`${n.title} (${Date.now().toString().slice(-4)})`);
+        }
+        for (const line of n.blocks) {
+          await api.createBlock(pg.id, line);
+        }
+        for (const att of n.attachments) {
+          try {
+            const stored = await storeFile(
+              new File([new Uint8Array(att.bytes)], att.name, { type: att.mime }),
+            );
+            await api.createBlock(pg.id, attachmentMarkdown(stored));
+          } catch { /* continue */ }
+        }
+        if (n.color !== "default") {
+          await api.setProperty(pg.id, "page", "card_color", n.color, "text").catch(() => {});
+        }
+        if (n.pinned) await api.addFavorite(pg.id).catch(() => {});
+        if (n.archived) await api.archivePage(pg.id).catch(() => {});
+        imported++;
+      }
+      onChanged?.();
+      showToast(`Imported ${imported} Google Keep note(s)${res.skipped ? ` (${res.skipped} trashed skipped)` : ""}`);
+    } catch (err) {
+      showToast(`Could not import Google Keep file: ${errorMessage(err)}`);
+    } finally {
+      setImportingKeep(false);
+    }
   };
 
   const allTags = useMemo(() => {
@@ -992,7 +1077,68 @@ export default function KeepBoardView({
             </button>
           );
         })}
+        <div className="keep-board-utils">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={handleOpenAutoTidy}
+            data-testid="keep-autotidy-btn"
+          >
+            <Icon name="sparkles" size={13} /> Auto-Tidy (Mel)
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={importingKeep}
+            onClick={() => keepImportRef.current?.click()}
+            data-testid="keep-import-takeout-btn"
+          >
+            <Icon name="file-plus" size={13} /> {importingKeep ? "Importing…" : "Import Keep (.zip)"}
+          </button>
+          <input
+            ref={keepImportRef}
+            type="file"
+            accept=".zip,.json"
+            style={{ display: "none" }}
+            onChange={(e) => void handleImportKeepFile(e)}
+            data-testid="keep-import-takeout-input"
+          />
+        </div>
       </div>
+
+      {tidyPlan && (
+        <div className="keep-autotidy-panel" data-testid="keep-autotidy-panel">
+          <div className="keep-autotidy-head">
+            <strong>Mel Auto-Tidy Preview</strong>
+            <div className="keep-autotidy-actions">
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleApplyAutoTidy()}>
+                Apply Plan
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => setTidyPlan(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+          <div className="keep-autotidy-summary">
+            {tidyPlan.duplicates.length} duplicate pair(s) · {tidyPlan.clusters.length} topic cluster(s) · {tidyPlan.checklistCandidates.length} checklist candidate(s)
+          </div>
+          {tidyPlan.duplicates.slice(0, 4).map((d) => (
+            <div key={`${d.a.id}-${d.b.id}`} className="keep-autotidy-row">
+              Duplicate: <strong>{d.a.title}</strong> and <strong>{d.b.title}</strong> ({Math.round(d.score * 100)}%)
+            </div>
+          ))}
+          {tidyPlan.clusters.slice(0, 4).map((c) => (
+            <div key={c.topic} className="keep-autotidy-row">
+              Cluster <strong>#{c.topic}</strong>: {c.notes.length} notes
+            </div>
+          ))}
+          {tidyPlan.checklistCandidates.slice(0, 4).map((c) => (
+            <div key={c.note.id} className="keep-autotidy-row">
+              Convert to checklist: <strong>{c.note.title}</strong> ({c.lines.length} lines)
+            </div>
+          ))}
+        </div>
+      )}
 
       {selectedIds.size > 0 && (
         <div className="keep-batch-bar" role="toolbar" aria-label="Selected cards" data-testid="keep-batch-bar">

@@ -3,8 +3,10 @@
   android:minWidth="250dp"
   android:minHeight="48dp"
   android:targetCellWidth="4"
-  android:targetCellHeight="1"
-  android:updatePeriodMillis="0"
+  android:targetCellHeight="3"
+  android:updatePeriodMillis="1800000"
   android:initialLayout="@layout/widget_quick_capture"
-  android:resizeMode="horizontal"
+  android:configure="com.minotes.keepextras.MiNotesWidgetConfigActivity"
+  android:widgetFeatures="reconfigurable"
+  android:resizeMode="horizontal|vertical"
   android:widgetCategory="home_screen" />

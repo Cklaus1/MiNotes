@@ -171,7 +171,10 @@ describe("keepModel (Google Keep Mode helpers)", () => {
       shareTitle: "Trip",
       shareText: "Book flight",
       shareUrl: "https://example.com",
+      noteId: "",
     });
+    expect(parseKeepLaunchIntent("?note=abc123").noteId).toBe("abc123");
+    expect(parseKeepLaunchIntent("?noteId=xyz789").noteId).toBe("xyz789");
 
     expect(reorderById([{ id: "a" }, { id: "b" }, { id: "c" }], "c", "a").map((x) => x.id)).toEqual([
       "c",

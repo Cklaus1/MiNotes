@@ -7585,3 +7585,20 @@ body:has(.pdf-viewer) .content { overflow: hidden; }
 .keep-card-theme-travel { background-image: repeating-linear-gradient(-45deg, color-mix(in srgb, #38bdf8 12%, transparent) 0 6px, transparent 6px 14px); }
 .keep-card-theme-food { background-image: radial-gradient(color-mix(in srgb, #fb923c 22%, transparent) 1.2px, transparent 1.2px); background-size: 16px 16px; }
 .keep-card-theme-notes { background-image: repeating-linear-gradient(0deg, transparent, transparent 22px, color-mix(in srgb, var(--border) 55%, transparent) 23px); }
+
+/* ── Wave 4 (Auto-Tidy Preview + Keep Takeout Importer) ── */
+.keep-board-utils { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.keep-autotidy-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-secondary));
+  font-size: 12.5px;
+}
+.keep-autotidy-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.keep-autotidy-actions { display: inline-flex; gap: 6px; }
+.keep-autotidy-summary { color: var(--text-muted); font-size: 12px; }
+.keep-autotidy-row { font-size: 12px; }

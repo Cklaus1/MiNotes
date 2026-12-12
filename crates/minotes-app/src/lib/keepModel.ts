@@ -341,6 +341,7 @@ export interface KeepLaunchIntent {
   shareTitle: string;
   shareText: string;
   shareUrl: string;
+  noteId: string;
 }
 
 export function parseKeepLaunchIntent(search: string): KeepLaunchIntent {
@@ -355,6 +356,7 @@ export function parseKeepLaunchIntent(search: string): KeepLaunchIntent {
     shareTitle: params.get("share_title") ?? "",
     shareText: params.get("share_text") ?? "",
     shareUrl: params.get("share_url") ?? "",
+    noteId: params.get("note") ?? params.get("noteId") ?? "",
   };
 }
 
