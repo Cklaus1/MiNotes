@@ -6405,6 +6405,43 @@ ev "(async()=>{const m=await import('/src/lib/settings.ts');m.updateSettings({ne
 reset116; api "openView('none')" >/dev/null
 
 # ═══════════════════════════════════════════════
+journey "117. A page's menu shows its file: Show in folder and Copy path, under Copy"
+# The markdown copy has a file per page; the sidebar menu can point at it
+# (the file manager on the desktop) or copy its full path.
+# ═══════════════════════════════════════════════
+A117="const api=await import('/src/lib/api.ts');"
+T117="File117 $(date +%s)"
+wait117() { for _ in $(seq 1 40); do [[ "$(ev "$1" | tr -d '"')" == "true" ]] && return 0; sleep 0.5; done; return 1; }
+row117() { echo "[...document.querySelectorAll('.sidebar .page-item')].find(e=>e.textContent.includes('$T117'))"; }
+menu117() { ev "(()=>{const r=$(row117);if(!r)return 'none';r.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:100,clientY:200}));return 1})()" >/dev/null; sleep 0.6; }
+api "closePanel()" >/dev/null; press "Escape"; sleep 0.3
+ID117=$(ev "(async()=>{$A117 const p=await api.createPage('$T117');await api.createBlock(p.id,'hello 117');window.dispatchEvent(new Event('minotes-sidebar-refresh'));return p.id})()" | tr -d '"')
+wait117 "!!($(row117))" || true
+# The desktop app writes the copy a moment after the change.
+wait117 "(async()=>{$A117 return !!(await api.pageFilePath('$ID117')).path})()" || true
+DIR117=$(ev "(async()=>{$A117 return (await api.mirrorStatus()).dir})()" | tr -d '"')
+
+step "Right-click a page: Show in folder and Copy path sit right under Copy"
+menu117
+R=$(ev "(()=>{const t=[...document.querySelectorAll('.sidebar-context-menu .sidebar-context-menu-item')].map(b=>b.textContent.trim());const i=t.findIndex(x=>x.endsWith('Copy'));return t.slice(i,i+3).join('|')})()" | tr -d '"')
+[[ "$R" == *"Copy|Show in folder|Copy path" ]] && pass "Menu order: $R" || fail "Menu order" "$R"
+R=$(ev "['page-menu-reveal-file','page-menu-copy-path'].map(id=>document.querySelector('[data-testid='+id+']')?.disabled).join('|')" | tr -d '"')
+[[ "$R" == "false|false" ]] && pass "Both enabled once the page's file is written" || fail "Items enabled" "$R"
+R=$(ev "document.querySelector('[data-testid=page-menu-copy-path]')?.title" | tr -d '"')
+[[ "$R" == "$DIR117/"*"$T117.md" ]] && pass "Its tooltip is the file's full path" || fail "Copy path title" "$R (dir $DIR117)"
+ss "117-page-file-menu"
+
+step "Copy path puts the full path of the page's .md file on the clipboard"
+ev "(()=>{window.__copied117=null;Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:(t)=>{window.__copied117=t;return Promise.resolve()}});return 1})()" >/dev/null
+ev "document.querySelector('[data-testid=page-menu-copy-path]')?.click()" >/dev/null; sleep 0.5
+R=$(ev "window.__copied117" | tr -d '"')
+[[ "$R" == "$DIR117/"*"$T117.md" ]] && pass "Copied: $R" || fail "Copied path" "$R"
+R=$(ev "!!document.querySelector('.sidebar-context-menu')" | tr -d '"')
+[[ "$R" == "false" ]] && pass "The menu closed" || fail "Menu still open after Copy path" "$R"
+
+api "closePanel()" >/dev/null; press "Escape"; sleep 0.3
+
+# ═══════════════════════════════════════════════
 close_app
 
 # ═══════════════════════════════════════════════

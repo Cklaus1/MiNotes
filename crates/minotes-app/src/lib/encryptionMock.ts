@@ -80,6 +80,7 @@ export function createEncryptionMockHandlers(h: Handlers): Handlers {
   const baseSwitch = h.switch_notebook;
   const baseDelete = h.delete_notebook;
   const baseResolve = h.resolve_notebook_links;
+  const basePageFile = h.page_file_path;
 
   return {
     list_notebooks: (a: any) => (baseList(a) as any[]).map(decorate),
@@ -102,6 +103,9 @@ export function createEncryptionMockHandlers(h: Handlers): Handlers {
       enc.delete(a.key);
       return r;
     },
+    // An encrypted notebook has no markdown copy, so its pages have no files.
+    page_file_path: (a: { pageId: string }) =>
+      (stateOf(current()) ? { available: false, path: null } : basePageFile(a)),
     // Core: a link into a locked notebook is "unavailable" with the detail "locked".
     resolve_notebook_links: (a: any) => (baseResolve(a) as any[]).map(t =>
       t.notebook_key && !t.current && stateOf(t.notebook_key)?.locked

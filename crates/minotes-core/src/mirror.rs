@@ -131,6 +131,26 @@ pub fn load_state(path: &Path) -> MirrorState {
         .unwrap_or_default()
 }
 
+/// The file the mirror wrote for `page_id` ("Show in folder" / "Copy path").
+/// `None` when no pass has written it yet, the state describes another folder,
+/// the file is gone, or a symbolic link is anywhere on its path below the
+/// mirror root — a linked file is foreign and is never pointed at.
+pub fn page_file(target: &MirrorTarget, page_id: &Uuid) -> Option<PathBuf> {
+    let st = load_state(target.state_path.as_deref()?);
+    if st.dir.as_deref() != Some(target.dir.display().to_string().as_str()) {
+        return None;
+    }
+    let rel = Path::new(&st.pages.get(page_id)?.path);
+    if !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return None;
+    }
+    if export::symlink_below(&target.dir, rel).is_some() {
+        return None;
+    }
+    let path = target.dir.join(rel);
+    path.is_file().then_some(path)
+}
+
 pub(crate) fn save_state(path: &Path, st: &MirrorState) -> Result<()> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -778,6 +798,53 @@ mod tests {
             }).unwrap_or(true)
         }
         walk(dir)
+    }
+
+    #[test]
+    fn test_page_file_points_at_the_written_file_only() {
+        let (tmp, db, target) = setup();
+        let p = db.create_page("Show me", None, false, None, "user").unwrap();
+        db.create_block(&p.id, "hello", None, None, "user").unwrap();
+        assert_eq!(page_file(&target, &p.id), None, "nothing written yet");
+
+        run(&db, &target, false).unwrap();
+        let file = page_file(&target, &p.id).expect("written");
+        assert!(file.starts_with(&target.dir) && file.is_file());
+        assert_eq!(file.file_name().unwrap(), "Show me.md");
+
+        // Unknown page; no state file; a state that describes another folder.
+        assert_eq!(page_file(&target, &Uuid::now_v7()), None);
+        assert_eq!(page_file(&MirrorTarget::new(target.dir.clone(), None), &p.id), None);
+        let moved = MirrorTarget::new(tmp.path().join("elsewhere"), target.state_path.clone());
+        assert_eq!(page_file(&moved, &p.id), None);
+
+        // A path that escapes the mirror is never followed.
+        let state_path = target.state_path.clone().unwrap();
+        let mut st = load_state(&state_path);
+        st.pages.get_mut(&p.id).unwrap().path = "../state.json".into();
+        save_state(&state_path, &st).unwrap();
+        assert_eq!(page_file(&target, &p.id), None);
+
+        // The file is gone.
+        run(&db, &target, true).unwrap();
+        let file = page_file(&target, &p.id).unwrap();
+        fs::remove_file(&file).unwrap();
+        assert_eq!(page_file(&target, &p.id), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_page_file_refuses_a_symlink() {
+        let (tmp, db, target) = setup();
+        let p = db.create_page("Linked", None, false, None, "user").unwrap();
+        db.create_block(&p.id, "x", None, None, "user").unwrap();
+        run(&db, &target, false).unwrap();
+        let file = page_file(&target, &p.id).unwrap();
+        let outside = tmp.path().join("outside.md");
+        fs::write(&outside, "not ours").unwrap();
+        fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&outside, &file).unwrap();
+        assert_eq!(page_file(&target, &p.id), None);
     }
 
     #[test]

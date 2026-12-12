@@ -889,6 +889,43 @@ pub fn mirror_open_folder(state: State<'_, AppState>) -> Result<(), String> {
     tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// A page's file in the markdown copy, for the sidebar's "Show in folder" /
+/// "Copy path". `available` is false where there is no such file to show (an
+/// encrypted notebook, the copy turned off, app storage on Android); `path` is
+/// `None` until the copy has written the page.
+#[derive(Debug, Clone, Serialize)]
+pub struct PageFileOut {
+    pub available: bool,
+    pub path: Option<String>,
+}
+
+fn page_file_of(state: &AppState, page_id: &str) -> Result<PageFileOut, String> {
+    let id = uuid::Uuid::parse_str(page_id).map_err(|e| e.to_string())?;
+    let nb = session_notebook(state)?;
+    if notebook::is_app_storage() || !nb.mirror_enabled() {
+        return Ok(PageFileOut { available: false, path: None });
+    }
+    let path = mirror::page_file(&MirrorTarget::for_notebook(&nb), &id);
+    Ok(PageFileOut { available: true, path: path.map(|p| p.display().to_string()) })
+}
+
+#[tauri::command]
+pub fn page_file_path(state: State<'_, AppState>, page_id: String) -> Result<PageFileOut, String> {
+    page_file_of(&state, &page_id)
+}
+
+/// Show a page's markdown file in the system file manager (never opens it).
+#[tauri::command]
+pub fn reveal_page_file(state: State<'_, AppState>, page_id: String) -> Result<(), String> {
+    crate::platform::require_folders("Showing a page's file")?;
+    let out = page_file_of(&state, &page_id)?;
+    if !out.available {
+        return Err("This notebook has no markdown copy, so its pages have no files".into());
+    }
+    let path = out.path.ok_or("This page hasn't been written to the markdown copy yet")?;
+    tauri_plugin_opener::reveal_item_in_dir(Path::new(&path)).map_err(|e| e.to_string())
+}
+
 /// The user's answer to deletions held by the mass-delete guard:
 /// "trash" applies them (except the ids in `keep`, ticked in the review list),
 /// "keep" keeps the pages (their files are written again).
