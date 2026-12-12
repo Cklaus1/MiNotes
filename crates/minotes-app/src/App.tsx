@@ -12,6 +12,7 @@ import { addRecentPage } from "./lib/recentFiles";
 import { errorMessage, saveErrorMessage } from "./lib/errors";
 import SyncPanel from "./components/SyncPanel";
 import PdfViewer from "./components/PdfViewer";
+import PersonalIdVault from "./components/PersonalIdVault";
 import OpenPdfDialog from "./components/OpenPdfDialog";
 import { getRecentPdfs, pickPdf } from "./lib/pdfFiles";
 import MobileNav from "./components/MobileNav";
@@ -110,6 +111,7 @@ export default function App() {
   // A page marked "open as board / mind map" (view:: property) opens in that view.
   useRememberedPageView(activePage?.page.id, (mode) => setCanvasMode(mode));
   const [pdfViewerPath, setPdfViewerPath] = useState<string | null>(null);
+  const [showIdVault, setShowIdVault] = useState(false);
   // Ctrl+P with PDFs opened before: pick from the recent ones or choose a file.
   const [pdfChooser, setPdfChooser] = useState<string[] | null>(null);
   const choosePdf = useCallback(async () => {
@@ -1580,7 +1582,8 @@ export default function App() {
           if (activePage) openNewWhiteboard(activePage.page.id);
         }}
         onKanbanClick={() => { if (activePage) setCanvasMode(prev => prev === "kanban" ? null : "kanban"); }}
-        onPagesClick={() => { setCanvasMode(null); setMainView(v => v === "pages" ? null : "pages"); }}
+        onPagesClick={() => { setShowIdVault(false); setCanvasMode(null); setMainView(v => v === "pages" ? null : "pages"); }}
+        onIdVaultClick={() => { setCanvasMode(null); setMainView(null); setShowIdVault(v => !v); }}
         onTrashClick={() => { setCanvasMode(null); setMainView(v => v === "trash" ? null : "trash"); }}
         onArchiveClick={() => { setCanvasMode(null); setMainView(v => v === "archive" ? null : "archive"); }}
         activeView={mainView}
@@ -1594,7 +1597,7 @@ export default function App() {
         }}
         tasksOpen={showTasks}
         selectedJournalDate={mainView ? null : (activePage?.page.is_journal ? activePage.page.journal_date ?? null : pendingJournalDate)}
-        activeMode={canvasMode === "graph" ? "graph" : canvasMode === "mindmap" ? "mindmap" : canvasMode === "draw" ? "whiteboard" : canvasMode === "kanban" ? "kanban" : canvasMode === "pages" || mainView === "pages" ? "pages" : null}
+        activeMode={canvasMode === "graph" ? "graph" : canvasMode === "mindmap" ? "mindmap" : canvasMode === "draw" ? "whiteboard" : canvasMode === "kanban" ? "kanban" : canvasMode === "pages" || mainView === "pages" ? "pages" : showIdVault ? "id-vault" : null}
         refreshKey={refreshKey}
       />
       </div>
@@ -1697,7 +1700,12 @@ export default function App() {
               } : undefined}
             />
           )}
-          {mainView === "pages" ? (
+          {showIdVault ? (
+            <PersonalIdVault
+              onClose={() => setShowIdVault(false)}
+              onChanged={() => { refresh(); window.dispatchEvent(new Event("minotes-sidebar-refresh")); }}
+            />
+          ) : mainView === "pages" ? (
             <AllPagesView
               activePageId={activePage?.page.id ?? null}
               onPageClick={(id) => { setMainView(null); openPage(id).catch(() => {}); }}

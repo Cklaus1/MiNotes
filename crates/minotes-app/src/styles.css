@@ -7177,3 +7177,70 @@ body:has(.pdf-viewer) .content { overflow: hidden; }
 /* Project settings: a note with an action under it (e.g. notebook security). */
 .folder-settings-row-stack { flex-direction: column; align-items: flex-start; gap: 8px; }
 .folder-settings-row-stack .folder-settings-value-muted { line-height: 1.45; }
+
+/* ── PDF Sign & Fill Flow + Personal ID Vault ── */
+.pdf-sign-toggle.active, .pdf-sign-export-btn { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pdf-sign-mode { cursor: crosshair !important; }
+.pdf-placed-stamp {
+  position: absolute;
+  border: 1.5px dashed var(--accent);
+  background: rgba(255, 255, 255, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+}
+.pdf-placed-img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.pdf-placed-text { font-size: 13px; font-weight: 600; color: #0f172a; padding: 0 4px; }
+.pdf-placed-remove {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: #e11d48;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pdf-sign-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+.pdf-sign-signer-row, .pdf-sign-tools, .pdf-sign-pad-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pdf-sign-signer-row input, .pdf-sign-text-in { flex: 1; min-width: 120px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: 12px; }
+.pdf-sign-tools .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.pdf-sign-pad { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-primary); }
+.pdf-sign-pad-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.pdf-sign-preview-mini { height: 22px; background: #fff; border-radius: 4px; padding: 2px; border: 1px solid var(--border); }
+.pdf-sign-canvas { width: 100%; height: 90px; background: #fff; border-radius: 6px; border: 1px solid var(--border); touch-action: none; cursor: crosshair; }
+.pdf-sign-digest { font-size: 11px; color: var(--text-muted); font-family: ui-monospace, monospace; }
+
+.id-vault-view { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px; height: 100%; overflow-y: auto; }
+.id-vault-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.id-vault-title-row, .id-vault-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+.id-vault-title-row h2 { margin: 0; font-size: 18px; }
+.id-vault-notice { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-secondary); font-size: 12px; color: var(--text-muted); }
+.id-vault-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-secondary); }
+.id-vault-form-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.id-vault-form-row input, .id-vault-form-row select { flex: 1; min-width: 140px; min-height: 36px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font: inherit; font-size: 12.5px; }
+.id-vault-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.id-vault-card { display: flex; flex-direction: column; gap: 9px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-secondary); }
+.id-vault-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.id-vault-card-type { display: block; font-size: 11px; color: var(--text-muted); }
+.id-vault-expiry { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.id-vault-expiry-valid { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
+.id-vault-expiry-expiring_90d, .id-vault-expiry-expiring_30d { background: rgba(234, 179, 8, 0.18); color: #ca8a04; }
+.id-vault-expiry-expired { background: rgba(225, 29, 72, 0.18); color: #e11d48; }
+.id-vault-photos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.id-vault-photo { width: 100%; aspect-ratio: 85.6 / 54; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.id-vault-fields { display: flex; flex-direction: column; gap: 5px; }
+.id-vault-field-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.id-vault-field-k { color: var(--text-muted); min-width: 82px; text-transform: capitalize; }
+.id-vault-field-v { flex: 1; font-weight: 600; word-break: break-word; }
+.id-vault-card-foot { display: flex; justify-content: flex-end; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.id-vault-empty { color: var(--text-muted); font-size: 13px; padding: 24px 8px; }
+.id-barcode-modal { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.72); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.id-barcode-sheet { background: #fff; color: #0f172a; padding: 22px; border-radius: 16px; width: min(440px, 95vw); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.id-barcode-svg { width: 100%; height: 90px; }
+.id-barcode-text { font-family: ui-monospace, monospace; font-size: 16px; font-weight: 700; letter-spacing: 0.12em; }

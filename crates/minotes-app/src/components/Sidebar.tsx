@@ -120,6 +120,7 @@ interface Props {
   onWhiteboardClick: () => void;
   onKanbanClick: () => void;
   onPagesClick: () => void;
+  onIdVaultClick?: () => void;
   onSettingsClick: () => void;
   onFolderSettings: (folderId: string) => void;
   /** Opens the Tasks view. */
@@ -129,7 +130,7 @@ interface Props {
   selectedJournalDate?: string | null;
   /** Opens flashcard review (shown once any flashcard exists). */
   onReviewClick?: () => void;
-  activeMode: "graph" | "mindmap" | "whiteboard" | "kanban" | "pages" | null;
+  activeMode: "graph" | "mindmap" | "whiteboard" | "kanban" | "pages" | "id-vault" | null;
   refreshKey: number;
   /** Open the Trash / Archive views in the main pane. */
   onTrashClick?: () => void;
@@ -140,7 +141,7 @@ interface Props {
 
 export default function Sidebar({
   activePage, stats, onPageClick, onCreatePage, onDeletePage,
-  onJournalClick, onSearchClick, onGraphClick, onMindmapClick, onWhiteboardClick, onKanbanClick, onPagesClick, onSettingsClick, onFolderSettings, onTodoBadgeClick, tasksOpen, selectedJournalDate, activeMode, refreshKey,
+  onJournalClick, onSearchClick, onGraphClick, onMindmapClick, onWhiteboardClick, onKanbanClick, onPagesClick, onIdVaultClick, onSettingsClick, onFolderSettings, onTodoBadgeClick, tasksOpen, selectedJournalDate, activeMode, refreshKey,
   onReviewClick, onToggleSidebar, onTrashClick, onArchiveClick, activeView,
 }: Props) {
   const [newTitle, setNewTitle] = useState("");
@@ -788,6 +789,11 @@ export default function Sidebar({
           <button className={`stats-mode-btn ${activeMode === "pages" ? "active" : ""}`} {...viewOpenProps("pages", onPagesClick)} title="All Pages">
             <Icon name="pages" size={18} /><span>Pages</span>
           </button>
+          {onIdVaultClick && (
+            <button className={`stats-mode-btn ${activeMode === "id-vault" ? "active" : ""}`} onClick={onIdVaultClick} title="Personal ID Vault" data-testid="sidebar-id-vault">
+              <Icon name="lock" size={18} /><span>ID Vault</span>
+            </button>
+          )}
         </div>
       </div>
       {linkTarget && (

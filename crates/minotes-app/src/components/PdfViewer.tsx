@@ -3,6 +3,21 @@ import * as pdfjs from "pdfjs-dist";
 import * as api from "../lib/api";
 import { addRecentPdf, pdfDisplayName } from "../lib/pdfFiles";
 import { coveredAbove } from "../lib/layers";
+import {
+  type PdfPlacement,
+  type PdfStampKind,
+  type SavedSignatures,
+  buildPdfFromJpegPages,
+  clampPlacement,
+  computeSha256Hex,
+  dataUrlToUint8Array,
+  formatSignedFilename,
+  loadSavedSignatures,
+  saveSavedSignatures,
+} from "../lib/pdfSign";
+import { getIdVaultAutofill } from "../lib/idVault";
+import { showToast } from "../lib/toast";
+import PdfSignPad from "./PdfSignPad";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.mjs",
@@ -37,6 +52,13 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; highlight: api.Highlight } | null>(null);
   const [pageInput, setPageInput] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [signMode, setSignMode] = useState(false);
+  const [activeStamp, setActiveStamp] = useState<PdfStampKind>("signature");
+  const [customStampText, setCustomStampText] = useState("");
+  const [savedSigs, setSavedSigs] = useState<SavedSignatures>(() => loadSavedSignatures());
+  const [placements, setPlacements] = useState<PdfPlacement[]>([]);
+  const [exportingSigned, setExportingSigned] = useState(false);
+  const [lastDigest, setLastDigest] = useState("");
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -336,6 +358,147 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
     return () => window.removeEventListener("keydown", handler);
   }, [pageNum, goToPage, onClose, contextMenu, editingHighlight]);
 
+  const handleSaveSig = (kind: "signature" | "initials", dataUrl: string) => {
+    const next: SavedSignatures = {
+      ...savedSigs,
+      ...(kind === "signature" ? { signatureDataUrl: dataUrl } : { initialsDataUrl: dataUrl }),
+    };
+    setSavedSigs(next);
+    saveSavedSignatures(next);
+    setActiveStamp(kind);
+    showToast(`Saved ${kind} — click anywhere on the PDF page to place it.`);
+  };
+
+  const handleSignOverlayClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!signMode) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const cx = (e.clientX - rect.left) / rect.width;
+    const cy = (e.clientY - rect.top) / rect.height;
+    let text = "";
+    let dataUrl = "";
+    let wPct = 0.24;
+    let hPct = 0.08;
+    if (activeStamp === "signature") {
+      if (!savedSigs.signatureDataUrl) {
+        showToast("Draw and save your signature in the right panel first.");
+        return;
+      }
+      dataUrl = savedSigs.signatureDataUrl;
+    } else if (activeStamp === "initials") {
+      if (!savedSigs.initialsDataUrl) {
+        showToast("Draw and save your initials in the right panel first.");
+        return;
+      }
+      dataUrl = savedSigs.initialsDataUrl;
+      wPct = 0.12;
+      hPct = 0.06;
+    } else if (activeStamp === "date") {
+      text = new Date().toISOString().slice(0, 10);
+      wPct = 0.16;
+      hPct = 0.04;
+    } else if (activeStamp === "check") {
+      text = "✓";
+      wPct = 0.05;
+      hPct = 0.04;
+    } else {
+      text = customStampText.trim() || savedSigs.signerName || "Text";
+      wPct = 0.24;
+      hPct = 0.045;
+    }
+    const placed = clampPlacement({
+      id: `plc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      pageNum,
+      kind: activeStamp,
+      xPct: cx - wPct / 2,
+      yPct: cy - hPct / 2,
+      wPct,
+      hPct,
+      text,
+      dataUrl,
+    });
+    setPlacements((prev) => [...prev, placed]);
+  };
+
+  const handleFlattenExportSigned = async () => {
+    if (!pdfDoc) return;
+    setExportingSigned(true);
+    try {
+      const jpegPages = [];
+      for (let p = 1; p <= pdfDoc.numPages; p++) {
+        const page = await pdfDoc.getPage(p);
+        const vp1 = page.getViewport({ scale: 1 });
+        const vp2 = page.getViewport({ scale: 2 });
+        const off = document.createElement("canvas");
+        off.width = Math.round(vp2.width);
+        off.height = Math.round(vp2.height);
+        const ctx = off.getContext("2d")!;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, off.width, off.height);
+        await page.render({ canvas: off, canvasContext: ctx, viewport: vp2 }).promise;
+
+        for (const plc of placements.filter((x) => x.pageNum === p)) {
+          const x = plc.xPct * off.width;
+          const y = plc.yPct * off.height;
+          const w = plc.wPct * off.width;
+          const h = plc.hPct * off.height;
+          if (plc.dataUrl) {
+            await new Promise<void>((resolve) => {
+              const img = new Image();
+              img.onload = () => { ctx.drawImage(img, x, y, w, h); resolve(); };
+              img.onerror = () => resolve();
+              img.src = plc.dataUrl!;
+            });
+          } else if (plc.text) {
+            ctx.fillStyle = "#0f172a";
+            ctx.font = `600 ${Math.max(18, Math.round(h * 0.72))}px sans-serif`;
+            ctx.fillText(plc.text, x + 4, y + h * 0.76);
+          }
+        }
+        const jpgBytes = dataUrlToUint8Array(off.toDataURL("image/jpeg", 0.92));
+        jpegPages.push({
+          jpegBytes: jpgBytes,
+          widthPx: off.width,
+          heightPx: off.height,
+          widthPt: vp1.width,
+          heightPt: vp1.height,
+        });
+      }
+
+      const signedAtIso = new Date().toISOString();
+      const draftBytes = buildPdfFromJpegPages(jpegPages, {
+        title: formatSignedFilename(filePath),
+        author: savedSigs.signerName || "MiNotes",
+        signedAtIso,
+      });
+      const digest = await computeSha256Hex(draftBytes);
+      const finalPdf = buildPdfFromJpegPages(jpegPages, {
+        title: formatSignedFilename(filePath),
+        author: savedSigs.signerName || "MiNotes",
+        signedAtIso,
+        signedDigestSha256: digest,
+      });
+      const outName = formatSignedFilename(filePath);
+      setLastDigest(digest);
+      try {
+        await api.saveExportFile(outName, Array.from(finalPdf));
+      } catch {
+        const blob = new Blob([new Uint8Array(finalPdf)], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = outName;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+      showToast(`Exported flattened ${outName} (SHA-256 ${digest.slice(0, 12)}…)`);
+    } catch (err) {
+      showToast(`Could not export signed PDF: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setExportingSigned(false);
+    }
+  };
+
   const ready = !!pdfDoc && !loadError;
   const fileName = pdfDisplayName(filePath);
 
@@ -385,6 +548,28 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
             />
           ))}
         </div>
+        <div className="pdf-toolbar-group">
+          <button
+            type="button"
+            className={`pdf-sign-toggle${signMode ? " active" : ""}`}
+            onClick={() => setSignMode((v) => !v)}
+            disabled={!ready}
+            data-testid="pdf-sign-toggle"
+          >
+            {signMode ? "Exit Sign / Fill" : "Sign / Fill"}
+          </button>
+          {placements.length > 0 && (
+            <button
+              type="button"
+              className="pdf-sign-export-btn"
+              disabled={!ready || exportingSigned}
+              onClick={() => void handleFlattenExportSigned()}
+              data-testid="pdf-sign-export"
+            >
+              {exportingSigned ? "Flattening…" : `Export Signed (${placements.length})`}
+            </button>
+          )}
+        </div>
         <button className="pdf-close-btn" onClick={onClose}>
           Close
         </button>
@@ -405,15 +590,116 @@ export default function PdfViewer({ filePath, onClose, onBlockLink }: Props) {
             <canvas ref={overlayRef} className="pdf-overlay" />
             <div
               ref={textLayerRef}
-              className="textLayer pdf-text-layer"
-              onClick={handleOverlayClick}
+              className={`textLayer pdf-text-layer${signMode ? " pdf-sign-mode" : ""}`}
+              onClick={signMode ? handleSignOverlayClick : handleOverlayClick}
               onContextMenu={handleContextMenu}
             />
+            {placements
+              .filter((p) => p.pageNum === pageNum)
+              .map((p) => (
+                <div
+                  key={p.id}
+                  className="pdf-placed-stamp"
+                  style={{
+                    left: `${p.xPct * 100}%`,
+                    top: `${p.yPct * 100}%`,
+                    width: `${p.wPct * 100}%`,
+                    height: `${p.hPct * 100}%`,
+                  }}
+                >
+                  {p.dataUrl ? (
+                    <img src={p.dataUrl} alt={p.kind} className="pdf-placed-img" />
+                  ) : (
+                    <span className="pdf-placed-text">{p.text}</span>
+                  )}
+                  <button
+                    type="button"
+                    className="pdf-placed-remove"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      setPlacements((prev) => prev.filter((x) => x.id !== p.id));
+                    }}
+                    title="Remove stamp"
+                  >
+                    &times;
+                  </button>
+                </div>
+              ))}
           </div>
         </div>
 
         {/* Sidebar */}
         <div className="pdf-sidebar">
+          {signMode && (
+            <div className="pdf-sign-panel" data-testid="pdf-sign-panel">
+              <h3>Sign &amp; Fill PDF</h3>
+              <div className="pdf-sign-signer-row">
+                <input
+                  type="text"
+                  placeholder="Signer full name"
+                  value={savedSigs.signerName}
+                  onChange={(e) => {
+                    const next = { ...savedSigs, signerName: e.target.value };
+                    setSavedSigs(next);
+                    saveSavedSignatures(next);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    const af = getIdVaultAutofill();
+                    if (!af.fullName && !af.idNumber) {
+                      showToast("Add a card in Personal ID Vault first to autofill.");
+                      return;
+                    }
+                    const next = { ...savedSigs, signerName: af.fullName || savedSigs.signerName };
+                    setSavedSigs(next);
+                    saveSavedSignatures(next);
+                    setCustomStampText(af.fullName || af.idNumber);
+                    setActiveStamp("text");
+                    showToast("Loaded autofill from Personal ID Vault.");
+                  }}
+                >
+                  Autofill ID
+                </button>
+              </div>
+              <div className="pdf-sign-tools">
+                {(["signature", "initials", "date", "text", "check"] as PdfStampKind[]).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`btn btn-sm${activeStamp === k ? " active" : ""}`}
+                    onClick={() => setActiveStamp(k)}
+                  >
+                    {k === "check" ? "Checkmark" : k[0].toUpperCase() + k.slice(1)}
+                  </button>
+                ))}
+              </div>
+              {activeStamp === "text" && (
+                <input
+                  type="text"
+                  className="pdf-sign-text-in"
+                  placeholder="Text to stamp when clicking PDF…"
+                  value={customStampText}
+                  onChange={(e) => setCustomStampText(e.target.value)}
+                />
+              )}
+              <PdfSignPad
+                label="Signature"
+                initialDataUrl={savedSigs.signatureDataUrl}
+                onSave={(d) => handleSaveSig("signature", d)}
+              />
+              <PdfSignPad
+                label="Initials"
+                initialDataUrl={savedSigs.initialsDataUrl}
+                onSave={(d) => handleSaveSig("initials", d)}
+              />
+              {lastDigest && (
+                <div className="pdf-sign-digest">Audit SHA-256: {lastDigest.slice(0, 20)}…</div>
+              )}
+            </div>
+          )}
           <h3>Highlights ({highlights.length})</h3>
           <div className="pdf-highlight-list">
             {highlights.map((h) => (
