@@ -4,7 +4,8 @@ import RemoteImageSettings from "./RemoteImageSettings";
 import SecuritySettings from "./SecuritySettings";
 import { prettyPath } from "../lib/notebooks";
 import { getSettings, updateSettings, type MiNotesSettings } from "../lib/settings";
-import { getTheme, setTheme } from "../lib/theme";
+import { getTheme, listThemes, setTheme, THEMES_CHANGED_EVENT, type ThemeDefinition } from "../lib/theme";
+import ThemeManagerDialog from "./ThemeManagerDialog";
 import * as api from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { showToast } from "../lib/toast";
@@ -91,7 +92,9 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
   const [version, setVersion] = useState<string | null>(null);
   useEffect(() => { api.appVersion().then(setVersion).catch(() => {}); }, []);
   const [settings, setSettings] = useState<MiNotesSettings>(getSettings);
-  const [currentTheme, setCurrentTheme] = useState(getTheme);
+  const [currentTheme, setCurrentTheme] = useState<string>(getTheme);
+  const [themes, setThemes] = useState<ThemeDefinition[]>(() => listThemes());
+  const [showThemeManager, setShowThemeManager] = useState(false);
   const [stats, setStats] = useState<api.GraphStats | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState<string | null>(null);
@@ -110,6 +113,7 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
       api.getGraphStats().then(setStats).catch(() => {});
       setSettings(getSettings());
       setCurrentTheme(getTheme());
+      setThemes(listThemes());
       api.gitAvailable().then(setGitInstalled).catch(() => setGitInstalled(false));
       api.gitSyncStatus().then(applySyncStatus).catch(() => {});
       api.getNotebookSession().then(s => {
@@ -119,6 +123,15 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
       }).catch(() => {});
     }
   }, [open]);
+
+  useEffect(() => {
+    const syncThemes = () => {
+      setCurrentTheme(getTheme());
+      setThemes(listThemes());
+    };
+    window.addEventListener(THEMES_CHANGED_EVENT, syncThemes);
+    return () => window.removeEventListener(THEMES_CHANGED_EVENT, syncThemes);
+  }, []);
 
   // Esc closes Settings when it is the topmost layer (lib/layers.ts).
   useLayer(open, "panel", onClose);
@@ -181,9 +194,9 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
     setSettings(updated);
   };
 
-  const handleThemeChange = (theme: "dark" | "light") => {
-    setTheme(theme);
-    setCurrentTheme(theme);
+  const handleThemeChange = (themeId: string) => {
+    setTheme(themeId);
+    setCurrentTheme(themeId);
   };
 
   return (
@@ -216,12 +229,35 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
             <span className="settings-row-label">Theme</span>
             <select
               className="settings-select"
+              aria-label="Theme"
               value={currentTheme}
-              onChange={e => handleThemeChange(e.target.value as "dark" | "light")}
+              onChange={e => handleThemeChange(e.target.value)}
+              data-testid="settings-theme-select"
             >
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
+              <optgroup label="Built-in">
+                {themes.filter(t => t.builtin).map(t => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </optgroup>
+              {themes.some(t => !t.builtin) && (
+                <optgroup label="Custom">
+                  {themes.filter(t => !t.builtin).map(t => (
+                    <option key={t.id} value={t.id}>{t.name}</option>
+                  ))}
+                </optgroup>
+              )}
             </select>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-label">Custom themes</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setShowThemeManager(true)}
+              data-testid="settings-manage-themes"
+            >
+              Manage themes…
+            </button>
           </div>
           {onOpenCssSnippets && (
             <div className="settings-row">
@@ -476,6 +512,9 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
           <div className="settings-workspace" data-testid="app-version">MiNotes {version}</div>
         )}
       </div>
+      {showThemeManager && (
+        <ThemeManagerDialog onClose={() => setShowThemeManager(false)} />
+      )}
     </>
   );
 }
