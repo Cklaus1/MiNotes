@@ -1,19 +1,28 @@
 import { describe, it, expect } from "vitest";
 import {
   KEEP_CARD_COLORS,
+  KEEP_CARD_THEMES,
   buildQuickCaptureBlocks,
   computeReminderPreset,
   deriveQuickTitle,
   extractAudioSrc,
   extractHashtags,
   extractImageSrc,
+  extractUrls,
   extractWhiteboardId,
   formatReminderLabel,
+  getChecklistIndent,
+  indentChecklistContent,
   matchesKeepFilter,
   normalizeCardColor,
+  normalizeCardTheme,
+  outdentChecklistContent,
   parseChecklistBlock,
+  parseKeepLaunchIntent,
+  reorderById,
   sortKeepPages,
   splitChecklistBlocks,
+  toggleBlocksCheckboxes,
   toggleChecklistContent,
   uncheckChecklistContent,
 } from "./keepModel";
@@ -133,5 +142,41 @@ describe("keepModel (Google Keep Mode helpers)", () => {
 
     expect(formatReminderLabel("2026-12-12T18:00", morning)).toContain("Today");
     expect(formatReminderLabel("2026-12-13T08:00", morning)).toContain("Tomorrow");
+  });
+
+  it("supports Wave 3 themes, sub-checkbox indent, show/hide checkboxes, URL previews, reorder, and launch intents", () => {
+    expect(KEEP_CARD_THEMES).toContain("groceries");
+    expect(normalizeCardTheme("TRAVEL")).toBe("travel");
+    expect(normalizeCardTheme("unknown")).toBe("none");
+
+    const indented = indentChecklistContent("- [ ] Passport");
+    expect(getChecklistIndent(indented)).toBe(1);
+    expect(toggleChecklistContent(indented)).toBe("  - [x] Passport");
+    expect(outdentChecklistContent(indented)).toBe("- [ ] Passport");
+
+    const toChk = toggleBlocksCheckboxes([{ id: "1", content: "Milk" }, { id: "2", content: "Eggs" }]);
+    expect(toChk.mode).toBe("checklist");
+    expect(toChk.blocks.map((b) => b.content)).toEqual(["- [ ] Milk", "- [ ] Eggs"]);
+    const toPlain = toggleBlocksCheckboxes(toChk.blocks);
+    expect(toPlain.mode).toBe("plain");
+    expect(toPlain.blocks.map((b) => b.content)).toEqual(["Milk", "Eggs"]);
+
+    const urls = extractUrls([{ content: "See https://github.com/Cklaus1/MiNotes for details." }]);
+    expect(urls).toHaveLength(1);
+    expect(urls[0].host).toBe("github.com");
+
+    const intent = parseKeepLaunchIntent("?action=checklist&share_title=Trip&share_text=Book%20flight&share_url=https://example.com");
+    expect(intent).toEqual({
+      action: "checklist",
+      shareTitle: "Trip",
+      shareText: "Book flight",
+      shareUrl: "https://example.com",
+    });
+
+    expect(reorderById([{ id: "a" }, { id: "b" }, { id: "c" }], "c", "a").map((x) => x.id)).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
   });
 });

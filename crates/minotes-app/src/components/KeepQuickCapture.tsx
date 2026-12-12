@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import * as api from "../lib/api";
 import { attachmentMarkdown, storeFile } from "../lib/attachments";
-import { buildQuickCaptureBlocks, deriveQuickTitle } from "../lib/keepModel";
+import { buildQuickCaptureBlocks, deriveQuickTitle, parseKeepLaunchIntent } from "../lib/keepModel";
 import { showToast } from "../lib/toast";
 import { errorMessage } from "../lib/errors";
 import Icon from "./Icon";
@@ -41,12 +41,30 @@ export default function KeepQuickCapture({ onCreated, onNewSketch }: Props) {
   const audioChunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
+    const intent = parseKeepLaunchIntent(typeof window !== "undefined" ? window.location.search : "");
+    if (intent.shareTitle || intent.shareText || intent.shareUrl) {
+      setExpanded(true);
+      if (intent.shareTitle) setTitle(intent.shareTitle);
+      const combined = [intent.shareText, intent.shareUrl].filter(Boolean).join("\n");
+      if (combined) setBody(combined);
+    }
+    if (intent.action === "checklist") {
+      setMode("checklist");
+      setExpanded(true);
+    } else if (intent.action === "note") {
+      setMode("note");
+      setExpanded(true);
+    }
+  }, []);
+
+  useEffect(() => {
     return () => {
       try { speechRef.current?.stop(); } catch { /* ignore */ }
       try {
         if (recorderRef.current && recorderRef.current.state !== "inactive") {
           recorderRef.current.stop();
         }
+        recorderRef.current?.stream.getTracks().forEach((t) => t.stop());
       } catch { /* ignore */ }
     };
   }, []);

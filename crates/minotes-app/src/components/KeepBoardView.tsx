@@ -1,23 +1,32 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import type { Block, Page } from "../lib/api";
 import * as api from "../lib/api";
 import { displaySrc } from "../lib/attachments";
 import {
   KEEP_CARD_COLORS,
+  KEEP_CARD_THEMES,
   type KeepCardColor,
+  type KeepCardTheme,
   type KeepFilterKind,
   type ReminderPreset,
   computeReminderPreset,
   extractAudioSrc,
   extractHashtags,
   extractImageSrc,
+  extractUrls,
   extractWhiteboardId,
   formatReminderLabel,
+  getChecklistIndent,
+  indentChecklistContent,
   matchesKeepFilter,
   normalizeCardColor,
+  normalizeCardTheme,
+  outdentChecklistContent,
   parseChecklistBlock,
+  reorderById,
   sortKeepPages,
   splitChecklistBlocks,
+  toggleBlocksCheckboxes,
   toggleChecklistContent,
   uncheckChecklistContent,
 } from "../lib/keepModel";
@@ -76,20 +85,38 @@ export default function KeepBoardView({
   const visiblePages = useMemo(() => pages.slice(0, MAX_BOARD_CARDS), [pages]);
   const [blocksByPage, setBlocksByPage] = useState<Record<string, Block[]>>({});
   const [colorsByPage, setColorsByPage] = useState<Record<string, KeepCardColor>>({});
+  const [themesByPage, setThemesByPage] = useState<Record<string, KeepCardTheme>>({});
   const [remindersByPage, setRemindersByPage] = useState<Record<string, string>>({});
+  const [sharedRoomByPage, setSharedRoomByPage] = useState<Record<string, string>>({});
+  const [customOrder, setCustomOrder] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [batchTag, setBatchTag] = useState("");
   const [openColorCard, setOpenColorCard] = useState<string | null>(null);
   const [openReminderCard, setOpenReminderCard] = useState<string | null>(null);
+  const [openShareCard, setOpenShareCard] = useState<string | null>(null);
+  const [shareRoomInput, setShareRoomInput] = useState("general");
   const [expandedDone, setExpandedDone] = useState<Record<string, boolean>>({});
   const [activeFilter, setActiveFilter] = useState<KeepFilterKind>("all");
   const [ocrBusyId, setOcrBusyId] = useState<string | null>(null);
+  const [draggingCardId, setDraggingCardId] = useState<string | null>(null);
+  const [draggingBlock, setDraggingBlock] = useState<{ pageId: string; blockId: string } | null>(null);
+  const swipeRef = useRef<{ id: string; startX: number; startY: number } | null>(null);
+  const longPressRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const ids = visiblePages.map((p) => p.id);
+    setCustomOrder((prev) => {
+      const existing = prev.filter((id) => ids.includes(id));
+      const added = ids.filter((id) => !existing.includes(id));
+      return [...existing, ...added];
+    });
     if (!ids.length) {
       setBlocksByPage({});
       setColorsByPage({});
+      setThemesByPage({});
       setRemindersByPage({});
+      setSharedRoomByPage({});
       return;
     }
 
@@ -98,15 +125,23 @@ export default function KeepBoardView({
       .then((batch) => {
         if (cancelled) return;
         const nextColors: Record<string, KeepCardColor> = {};
+        const nextThemes: Record<string, KeepCardTheme> = {};
         const nextReminders: Record<string, string> = {};
+        const nextRooms: Record<string, string> = {};
         for (const [pid, props] of Object.entries(batch)) {
           const hitColor = props.find((pr) => pr.key === "card_color");
           if (hitColor?.value) nextColors[pid] = normalizeCardColor(hitColor.value);
+          const hitTheme = props.find((pr) => pr.key === "card_theme");
+          if (hitTheme?.value) nextThemes[pid] = normalizeCardTheme(hitTheme.value);
           const hitRem = props.find((pr) => pr.key === "reminder_at");
           if (hitRem?.value) nextReminders[pid] = hitRem.value;
+          const hitRoom = props.find((pr) => pr.key === "shared_room");
+          if (hitRoom?.value) nextRooms[pid] = hitRoom.value;
         }
         setColorsByPage(nextColors);
+        setThemesByPage(nextThemes);
         setRemindersByPage(nextReminders);
+        setSharedRoomByPage(nextRooms);
       })
       .catch(() => {});
 
@@ -152,6 +187,73 @@ export default function KeepBoardView({
     }
   };
 
+  const handleIndentBlock = async (pageId: string, block: Block, indent: boolean) => {
+    const prevContent = block.content;
+    const nextContent = indent
+      ? indentChecklistContent(block.content)
+      : outdentChecklistContent(block.content);
+    setBlocksByPage((prev) => ({
+      ...prev,
+      [pageId]: (prev[pageId] ?? []).map((b) =>
+        b.id === block.id ? { ...b, content: nextContent } : b,
+      ),
+    }));
+    try {
+      await api.updateBlock(block.id, nextContent);
+      onChanged?.();
+    } catch (e) {
+      setBlocksByPage((prev) => ({
+        ...prev,
+        [pageId]: (prev[pageId] ?? []).map((b) =>
+          b.id === block.id ? { ...b, content: prevContent } : b,
+        ),
+      }));
+      showToast(`Could not indent item: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleBlockDrop = async (pageId: string, targetBlockId: string) => {
+    if (!draggingBlock || draggingBlock.pageId !== pageId || draggingBlock.blockId === targetBlockId) {
+      setDraggingBlock(null);
+      return;
+    }
+    const cur = blocksByPage[pageId] ?? [];
+    const reordered = reorderById(cur, draggingBlock.blockId, targetBlockId);
+    const newPos = reordered.findIndex((b) => b.id === draggingBlock.blockId);
+    const movedId = draggingBlock.blockId;
+    setDraggingBlock(null);
+    setBlocksByPage((prev) => ({ ...prev, [pageId]: reordered }));
+    if (newPos >= 0) {
+      try {
+        await api.reorderBlock(movedId, undefined, newPos);
+        onChanged?.();
+      } catch { /* local order kept */ }
+    }
+  };
+
+  const handleCardDrop = async (targetPageId: string) => {
+    if (!draggingCardId || draggingCardId === targetPageId) {
+      setDraggingCardId(null);
+      return;
+    }
+    const fromId = draggingCardId;
+    setDraggingCardId(null);
+    const nextOrder = reorderById(
+      customOrder.map((id) => ({ id })),
+      fromId,
+      targetPageId,
+    ).map((x) => x.id);
+    setCustomOrder(nextOrder);
+    const newIdx = nextOrder.indexOf(fromId);
+    if (newIdx >= 0) {
+      try {
+        if (pinnedIds.has(fromId)) await api.reorderFavorite(fromId, newIdx);
+        else await api.reorderPage(fromId, newIdx);
+        onChanged?.();
+      } catch { /* keep local order */ }
+    }
+  };
+
   const handleUncheckAll = async (pageId: string) => {
     const cur = blocksByPage[pageId] ?? [];
     const { completed } = splitChecklistBlocks(cur);
@@ -176,6 +278,49 @@ export default function KeepBoardView({
     }
   };
 
+  const handleToggleCheckboxes = async (pageId: string) => {
+    const cur = blocksByPage[pageId] ?? [];
+    if (!cur.length) return;
+    const { mode, blocks: nextBlocks } = toggleBlocksCheckboxes(cur);
+    setBlocksByPage((prev) => ({ ...prev, [pageId]: nextBlocks }));
+    try {
+      await Promise.all(
+        nextBlocks.map((b, i) =>
+          b.content !== cur[i].content ? api.updateBlock(b.id, b.content) : Promise.resolve(),
+        ),
+      );
+      onChanged?.();
+      showToast(mode === "checklist" ? "Converted note to checklist" : "Hidden checkboxes");
+    } catch (e) {
+      setBlocksByPage((prev) => ({ ...prev, [pageId]: cur }));
+      showToast(`Could not toggle checkboxes: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleMakeCopy = async (p: Page) => {
+    const cur = blocksByPage[p.id] ?? [];
+    try {
+      const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      let copy: api.Page;
+      try {
+        copy = await api.createPage(`${p.title} (Copy)`);
+      } catch {
+        copy = await api.createPage(`${p.title} (Copy ${stamp})`);
+      }
+      for (const b of cur) {
+        await api.createBlock(copy.id, b.content);
+      }
+      const c = colorsByPage[p.id];
+      if (c && c !== "default") await api.setProperty(copy.id, "page", "card_color", c, "text");
+      const t = themesByPage[p.id];
+      if (t && t !== "none") await api.setProperty(copy.id, "page", "card_theme", t, "text");
+      onChanged?.();
+      showToast(`Duplicated “${p.title}”`);
+    } catch (e) {
+      showToast(`Could not duplicate note: ${errorMessage(e)}`);
+    }
+  };
+
   const handleSetColor = async (pageId: string, color: KeepCardColor) => {
     const prevColor = colorsByPage[pageId] ?? "default";
     setColorsByPage((prev) => ({ ...prev, [pageId]: color }));
@@ -185,6 +330,18 @@ export default function KeepBoardView({
     } catch (e) {
       setColorsByPage((prev) => ({ ...prev, [pageId]: prevColor }));
       showToast(`Could not set card color: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleSetTheme = async (pageId: string, theme: KeepCardTheme) => {
+    const prevTheme = themesByPage[pageId] ?? "none";
+    setThemesByPage((prev) => ({ ...prev, [pageId]: theme }));
+    setOpenColorCard(null);
+    try {
+      await api.setProperty(pageId, "page", "card_theme", theme, "text");
+    } catch (e) {
+      setThemesByPage((prev) => ({ ...prev, [pageId]: prevTheme }));
+      showToast(`Could not set card theme: ${errorMessage(e)}`);
     }
   };
 
@@ -201,8 +358,42 @@ export default function KeepBoardView({
       await api.setProperty(pageId, "page", "reminder_at", iso, "text");
       showToast(iso ? `Reminder set: ${formatReminderLabel(iso)}` : "Reminder cleared");
     } catch (e) {
-      setRemindersByPage((prev) => ({ ...prev, [pageId]: prevRem }));
+      setRemindersByPage((prev) => {
+        const next = { ...prev };
+        if (prevRem) next[pageId] = prevRem;
+        else delete next[pageId];
+        return next;
+      });
       showToast(`Could not update reminder: ${errorMessage(e)}`);
+    }
+  };
+
+  const handleShareRoom = async (p: Page, rawRoom: string) => {
+    const room = rawRoom.trim().replace(/^#/, "");
+    setOpenShareCard(null);
+    setSharedRoomByPage((prev) => {
+      const next = { ...prev };
+      if (room) next[p.id] = room;
+      else delete next[p.id];
+      return next;
+    });
+    try {
+      await api.setProperty(p.id, "page", "shared_room", room, "text");
+      if (!room) {
+        showToast("Removed MiRooms share badge");
+        return;
+      }
+      const base = resolveOmniSurfaceBase();
+      if (base) {
+        await fetch(`${base}/v1/omnisurface/minotes/share`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ page_id: p.id, room_slug: room }),
+        }).catch(() => {});
+      }
+      showToast(`Shared “${p.title}” to #${room}`);
+    } catch (e) {
+      showToast(`Could not share note: ${errorMessage(e)}`);
     }
   };
 
@@ -241,32 +432,66 @@ export default function KeepBoardView({
     }
   };
 
-  const handleSendToMel = async (p: Page) => {
-    const blocks = blocksByPage[p.id] ?? [];
-    const summary = [
-      `# ${p.title}`,
-      ...blocks.slice(0, 12).map((b) => `- ${b.content}`),
-    ].join("\n");
-    const base = resolveOmniSurfaceBase();
-    if (base) {
-      try {
-        const resp = await fetch(`${base}/v1/omnisurface/minotes/send-to-mel`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ page_id: p.id, room_slug: "general" }),
-        });
-        if (resp.ok) {
-          showToast(`Sent “${p.title}” to Mel / MiRooms.`);
-          return;
-        }
-      } catch { /* fall through to clipboard hand-off */ }
+  // ── Multi-Select Batch Actions ──
+  const toggleSelected = (pageId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(pageId)) next.delete(pageId);
+      else next.add(pageId);
+      return next;
+    });
+  };
+
+  const handleBatchPin = async () => {
+    const ids = Array.from(selectedIds);
+    for (const id of ids) await onPinToggle(id, true);
+    setSelectedIds(new Set());
+  };
+
+  const handleBatchColor = async (color: KeepCardColor) => {
+    const ids = Array.from(selectedIds);
+    await Promise.all(ids.map((id) => handleSetColor(id, color)));
+    setSelectedIds(new Set());
+  };
+
+  const handleBatchTag = async () => {
+    const clean = batchTag.trim().replace(/^#/, "").replace(/[^A-Za-z0-9_-]/g, "");
+    if (!clean) return;
+    const ids = Array.from(selectedIds);
+    for (const id of ids) {
+      await api.createBlock(id, `#${clean}`).catch(() => {});
     }
+    setBatchTag("");
+    setSelectedIds(new Set());
+    onChanged?.();
+    showToast(`Added #${clean} to ${ids.length} cards`);
+  };
+
+  const handleBatchMerge = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length < 2) return;
+    const chosenPages = visiblePages.filter((p) => ids.includes(p.id));
     try {
-      await navigator.clipboard?.writeText(summary);
-      showToast(`Copied “${p.title}” for Mel / MiRooms.`);
-    } catch {
-      showToast(`Prepared “${p.title}” for Mel.`);
+      const stamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const merged = await api.createPage(`Merged Notes (${stamp})`);
+      for (const p of chosenPages) {
+        await api.createBlock(merged.id, `## ${p.title}`);
+        for (const b of blocksByPage[p.id] ?? []) {
+          await api.createBlock(merged.id, b.content);
+        }
+      }
+      setSelectedIds(new Set());
+      onChanged?.();
+      showToast(`Merged ${chosenPages.length} cards into “${merged.title}”`);
+    } catch (e) {
+      showToast(`Could not merge notes: ${errorMessage(e)}`);
     }
+  };
+
+  const handleBatchArchive = async () => {
+    const ids = Array.from(selectedIds);
+    for (const id of ids) await onArchive(id);
+    setSelectedIds(new Set());
   };
 
   const allTags = useMemo(() => {
@@ -277,8 +502,13 @@ export default function KeepBoardView({
     return Array.from(set).sort().slice(0, 8);
   }, [blocksByPage]);
 
+  const orderedPages = useMemo(() => {
+    const idx = new Map(customOrder.map((id, i) => [id, i]));
+    return [...visiblePages].sort((a, b) => (idx.get(a.id) ?? 999) - (idx.get(b.id) ?? 999));
+  }, [visiblePages, customOrder]);
+
   const filteredPages = useMemo(() => {
-    return visiblePages.filter((p) => {
+    return orderedPages.filter((p) => {
       const blocks = blocksByPage[p.id] ?? [];
       const { active, completed } = splitChecklistBlocks(blocks);
       const hasImage = blocks.some((b) => !!extractImageSrc(b.content));
@@ -295,7 +525,7 @@ export default function KeepBoardView({
         tags,
       });
     });
-  }, [visiblePages, blocksByPage, pinnedIds, remindersByPage, activeFilter]);
+  }, [orderedPages, blocksByPage, pinnedIds, remindersByPage, activeFilter]);
 
   const { pinned, others } = useMemo(
     () => sortKeepPages(filteredPages, pinnedIds),
@@ -304,14 +534,18 @@ export default function KeepBoardView({
 
   const renderCard = (p: Page) => {
     const isPinned = pinnedIds.has(p.id);
+    const isSelected = selectedIds.has(p.id);
     const color = colorsByPage[p.id] ?? "default";
+    const theme = themesByPage[p.id] ?? "none";
     const reminderIso = remindersByPage[p.id] ?? "";
+    const sharedRoom = sharedRoomByPage[p.id] ?? "";
     const blocks = blocksByPage[p.id] ?? [];
     const { active, completed, plain } = splitChecklistBlocks(blocks);
     const doneOpen = !!expandedDone[p.id];
     const firstImg = blocks.map((b) => extractImageSrc(b.content)).find(Boolean) ?? null;
     const firstAudio = blocks.map((b) => extractAudioSrc(b.content)).find(Boolean) ?? null;
     const firstSketch = blocks.map((b) => extractWhiteboardId(b.content)).find(Boolean) ?? null;
+    const urls = extractUrls(blocks).slice(0, 2);
     const plainLines = plain.filter(
       (b) => !extractImageSrc(b.content) && !extractAudioSrc(b.content) && !extractWhiteboardId(b.content),
     );
@@ -319,7 +553,47 @@ export default function KeepBoardView({
     return (
       <article
         key={p.id}
-        className={`keep-card keep-card-${color}`}
+        draggable
+        onDragStart={() => setDraggingCardId(p.id)}
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          void handleCardDrop(p.id);
+        }}
+        onDragEnd={() => setDraggingCardId(null)}
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1) return;
+          const t = e.touches[0];
+          swipeRef.current = { id: p.id, startX: t.clientX, startY: t.clientY };
+          if (longPressRef.current) window.clearTimeout(longPressRef.current);
+          longPressRef.current = window.setTimeout(() => toggleSelected(p.id), 520);
+        }}
+        onTouchMove={(e) => {
+          if (!swipeRef.current || e.touches.length !== 1) return;
+          const dx = Math.abs(e.touches[0].clientX - swipeRef.current.startX);
+          const dy = Math.abs(e.touches[0].clientY - swipeRef.current.startY);
+          if (dx > 12 || dy > 12) {
+            if (longPressRef.current) {
+              window.clearTimeout(longPressRef.current);
+              longPressRef.current = null;
+            }
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (longPressRef.current) {
+            window.clearTimeout(longPressRef.current);
+            longPressRef.current = null;
+          }
+          const st = swipeRef.current;
+          swipeRef.current = null;
+          if (!st || st.id !== p.id || !e.changedTouches.length) return;
+          const dx = Math.abs(e.changedTouches[0].clientX - st.startX);
+          const dy = Math.abs(e.changedTouches[0].clientY - st.startY);
+          if (dx >= 96 && dx > dy * 1.6) {
+            void onArchive(p.id);
+          }
+        }}
+        className={`keep-card keep-card-${color}${theme !== "none" ? ` keep-card-theme-${theme}` : ""}${isSelected ? " selected" : ""}${draggingCardId === p.id ? " dragging" : ""}`}
         data-testid={`keep-card-${p.id}`}
       >
         {firstImg && (
@@ -343,6 +617,14 @@ export default function KeepBoardView({
         )}
 
         <div className="keep-card-head">
+          <input
+            type="checkbox"
+            className="keep-card-select"
+            checked={isSelected}
+            onChange={() => toggleSelected(p.id)}
+            aria-label={`Select ${p.title}`}
+            data-testid={`keep-select-${p.id}`}
+          />
           <button
             type="button"
             className="keep-card-title"
@@ -361,10 +643,20 @@ export default function KeepBoardView({
           </button>
         </div>
 
-        {reminderIso && (
-          <div className="keep-reminder-badge" data-testid={`keep-reminder-badge-${p.id}`}>
-            <Icon name="bell" size={12} />
-            <span>{formatReminderLabel(reminderIso)}</span>
+        {(reminderIso || sharedRoom) && (
+          <div className="keep-card-badges">
+            {reminderIso && (
+              <div className="keep-reminder-badge" data-testid={`keep-reminder-badge-${p.id}`}>
+                <Icon name="bell" size={12} />
+                <span>{formatReminderLabel(reminderIso)}</span>
+              </div>
+            )}
+            {sharedRoom && (
+              <div className="keep-shared-badge" data-testid={`keep-shared-badge-${p.id}`}>
+                <Icon name="external" size={12} />
+                <span>#{sharedRoom}</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -390,15 +682,42 @@ export default function KeepBoardView({
         <div className="keep-card-body">
           {active.map((b) => {
             const parsed = parseChecklistBlock(b.content);
+            const indent = getChecklistIndent(b.content) > 0;
             return (
-              <label key={b.id} className="keep-check-row">
+              <div
+                key={b.id}
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  setDraggingBlock({ pageId: p.id, blockId: b.id });
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void handleBlockDrop(p.id, b.id);
+                }}
+                className={`keep-check-row${indent ? " keep-check-indent" : ""}`}
+              >
                 <input
                   type="checkbox"
                   checked={false}
                   onChange={() => void handleTickBlock(p.id, b)}
                 />
-                <span>{parsed.text}</span>
-              </label>
+                <span className="keep-check-text">{parsed.text}</span>
+                <button
+                  type="button"
+                  className="keep-indent-btn"
+                  onClick={() => void handleIndentBlock(p.id, b, !indent)}
+                  title={indent ? "Outdent sub-item" : "Indent sub-item"}
+                  aria-label={indent ? "Outdent sub-item" : "Indent sub-item"}
+                >
+                  <Icon name={indent ? "arrow-left" : "arrow-right"} size={12} />
+                </button>
+              </div>
             );
           })}
           {plainLines.slice(0, active.length ? 3 : 5).map((b) => (
@@ -409,6 +728,20 @@ export default function KeepBoardView({
             >
               {b.content}
             </div>
+          ))}
+          {urls.map((u) => (
+            <a
+              key={u.url}
+              className="keep-link-strip"
+              href={u.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Icon name="link" size={12} />
+              <strong>{u.host}</strong>
+              <span>{u.displayPath}</span>
+            </a>
           ))}
           {completed.length > 0 && (
             <div className="keep-completed-box">
@@ -456,6 +789,7 @@ export default function KeepBoardView({
               className="btn btn-sm keep-footer-btn"
               onClick={() => {
                 setOpenColorCard(null);
+                setOpenShareCard(null);
                 setOpenReminderCard((prev) => (prev === p.id ? null : p.id));
               }}
               title="Set reminder"
@@ -510,25 +844,40 @@ export default function KeepBoardView({
               className="btn btn-sm keep-footer-btn"
               onClick={() => {
                 setOpenReminderCard(null);
+                setOpenShareCard(null);
                 setOpenColorCard((prev) => (prev === p.id ? null : p.id));
               }}
-              title="Card color"
-              aria-label="Card color"
+              title="Card color & theme"
+              aria-label="Card color and theme"
             >
               <Icon name="sparkles" size={13} />
             </button>
             {openColorCard === p.id && (
-              <div className="keep-color-popover" role="menu" aria-label="Card colors">
-                {KEEP_CARD_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`keep-swatch keep-swatch-${c}${color === c ? " active" : ""}`}
-                    onClick={() => void handleSetColor(p.id, c)}
-                    title={c}
-                    aria-label={`Color ${c}`}
-                  />
-                ))}
+              <div className="keep-color-popover keep-palette-box" role="menu" aria-label="Card colors and themes">
+                <div className="keep-swatch-row">
+                  {KEEP_CARD_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`keep-swatch keep-swatch-${c}${color === c ? " active" : ""}`}
+                      onClick={() => void handleSetColor(p.id, c)}
+                      title={c}
+                      aria-label={`Color ${c}`}
+                    />
+                  ))}
+                </div>
+                <div className="keep-theme-row">
+                  {KEEP_CARD_THEMES.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      className={`keep-chip${theme === t ? " active" : ""}`}
+                      onClick={() => void handleSetTheme(p.id, t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -536,12 +885,67 @@ export default function KeepBoardView({
           <button
             type="button"
             className="btn btn-sm keep-footer-btn"
-            onClick={() => void handleSendToMel(p)}
-            title="Send to Mel / MiRooms"
-            aria-label="Send to Mel or MiRooms"
+            onClick={() => void handleToggleCheckboxes(p.id)}
+            title="Show or hide checkboxes"
+            aria-label="Show or hide checkboxes"
           >
-            <Icon name="external" size={13} />
+            <Icon name="square-check" size={13} />
           </button>
+
+          <button
+            type="button"
+            className="btn btn-sm keep-footer-btn"
+            onClick={() => void handleMakeCopy(p)}
+            title="Make a copy"
+            aria-label="Make a copy"
+          >
+            <Icon name="copy" size={13} />
+          </button>
+
+          <div className="keep-color-wrap">
+            <button
+              type="button"
+              className="btn btn-sm keep-footer-btn"
+              onClick={() => {
+                setOpenColorCard(null);
+                setOpenReminderCard(null);
+                setShareRoomInput(sharedRoom || "general");
+                setOpenShareCard((prev) => (prev === p.id ? null : p.id));
+              }}
+              title="Share to MiRooms / Mel"
+              aria-label="Share to MiRooms or Mel"
+            >
+              <Icon name="external" size={13} />
+            </button>
+            {openShareCard === p.id && (
+              <div className="keep-reminder-popover" role="menu" aria-label="Share to MiRooms">
+                <input
+                  type="text"
+                  className="keep-reminder-custom"
+                  value={shareRoomInput}
+                  onChange={(e) => setShareRoomInput(e.target.value)}
+                  placeholder="Room slug (e.g. general)"
+                  aria-label="MiRooms room slug"
+                />
+                <button
+                  type="button"
+                  className="keep-reminder-opt"
+                  onClick={() => void handleShareRoom(p, shareRoomInput || "general")}
+                >
+                  Share to #{(shareRoomInput || "general").replace(/^#/, "")}
+                </button>
+                {sharedRoom && (
+                  <button
+                    type="button"
+                    className="keep-reminder-opt keep-reminder-clear"
+                    onClick={() => void handleShareRoom(p, "")}
+                  >
+                    Unshare
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           <button
             type="button"
@@ -589,6 +993,50 @@ export default function KeepBoardView({
           );
         })}
       </div>
+
+      {selectedIds.size > 0 && (
+        <div className="keep-batch-bar" role="toolbar" aria-label="Selected cards" data-testid="keep-batch-bar">
+          <strong>{selectedIds.size} selected</strong>
+          <button type="button" className="btn btn-sm" onClick={() => void handleBatchPin()}>
+            <Icon name="pin" size={13} /> Pin
+          </button>
+          <div className="keep-swatch-row">
+            {KEEP_CARD_COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`keep-swatch keep-swatch-${c}`}
+                onClick={() => void handleBatchColor(c)}
+                title={`Batch color ${c}`}
+                aria-label={`Batch color ${c}`}
+              />
+            ))}
+          </div>
+          <input
+            type="text"
+            className="keep-batch-tag-in"
+            placeholder="#tag"
+            value={batchTag}
+            onChange={(e) => setBatchTag(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void handleBatchTag(); }}
+            aria-label="Batch tag name"
+          />
+          <button type="button" className="btn btn-sm" onClick={() => void handleBatchTag()}>
+            Add tag
+          </button>
+          {selectedIds.size >= 2 && (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleBatchMerge()}>
+              Merge ({selectedIds.size})
+            </button>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => void handleBatchArchive()}>
+            <Icon name="archive" size={13} /> Archive
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => setSelectedIds(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
 
       {!filteredPages.length ? (
         <div className="keep-board-empty">

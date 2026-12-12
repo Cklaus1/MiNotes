@@ -57,17 +57,18 @@ export function parseChecklistBlock(content: string): ParsedChecklistBlock {
 
 export function toggleChecklistContent(content: string): string {
   const s = String(content ?? "");
+  const lead = /^(\s*)/.exec(s)?.[1] ?? "";
   const cb = CHECKBOX_RE.exec(s);
   if (cb) {
     const nextMark = cb[1].toLowerCase() === "x" ? " " : "x";
-    return `- [${nextMark}] ${cb[2].trim()}`;
+    return `${lead}- [${nextMark}] ${cb[2].trim()}`;
   }
   const kw = TASK_KW_RE.exec(s);
   if (kw) {
     const nextKw = kw[1] === "DONE" ? "TODO" : "DONE";
-    return `${nextKw} ${kw[2].trim()}`;
+    return `${lead}${nextKw} ${kw[2].trim()}`;
   }
-  return `- [x] ${s.trim()}`;
+  return `${lead}- [x] ${s.trim()}`;
 }
 
 export function uncheckChecklistContent(content: string): string {
@@ -257,4 +258,116 @@ export function matchesKeepFilter(
     return signals.tags.includes(want);
   }
   return true;
+}
+
+// ── Wave 3 additions ──────────────────────────────────────────────────────────
+
+export const KEEP_CARD_THEMES = ["none", "groceries", "travel", "food", "notes"] as const;
+export type KeepCardTheme = (typeof KEEP_CARD_THEMES)[number];
+
+export function normalizeCardTheme(raw?: string | null): KeepCardTheme {
+  const clean = String(raw ?? "").trim().toLowerCase();
+  return (KEEP_CARD_THEMES as readonly string[]).includes(clean)
+    ? (clean as KeepCardTheme)
+    : "none";
+}
+
+export function getChecklistIndent(content: string): number {
+  const m = /^\s*/.exec(String(content ?? ""));
+  return m ? Math.floor(m[0].length / 2) : 0;
+}
+
+export function indentChecklistContent(content: string): string {
+  const base = String(content ?? "").replace(/^ +/, "");
+  return `  ${base}`;
+}
+
+export function outdentChecklistContent(content: string): string {
+  return String(content ?? "").replace(/^ {1,2}/, "");
+}
+
+export function toggleBlocksCheckboxes<T extends { content: string }>(
+  blocks: T[],
+): { mode: "plain" | "checklist"; blocks: T[] } {
+  const hasAny = blocks.some((b) => parseChecklistBlock(b.content).isChecklist);
+  const mode: "plain" | "checklist" = hasAny ? "plain" : "checklist";
+  return {
+    mode,
+    blocks: blocks.map((b) => {
+      const lead = /^(\s*)/.exec(b.content)?.[1] ?? "";
+      if (mode === "plain") {
+        const p = parseChecklistBlock(b.content);
+        return p.isChecklist ? { ...b, content: `${lead}${p.text}` } : b;
+      }
+      const trimmed = b.content.trim();
+      if (!trimmed || extractImageSrc(trimmed) || extractAudioSrc(trimmed)) return b;
+      return { ...b, content: `${lead}- [ ] ${trimmed}` };
+    }),
+  };
+}
+
+export interface ExtractedUrl {
+  url: string;
+  host: string;
+  displayPath: string;
+}
+
+const URL_RE = /https?:\/\/[^\s)\]>"']+/g;
+
+export function extractUrls(blocks: Array<{ content: string }>): ExtractedUrl[] {
+  const results: ExtractedUrl[] = [];
+  const seen = new Set<string>();
+  for (const b of blocks) {
+    const s = String(b.content ?? "");
+    URL_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = URL_RE.exec(s)) !== null) {
+      const url = m[0].replace(/[.,;:!?)>*_]$/, "");
+      if (seen.has(url)) continue;
+      seen.add(url);
+      try {
+        const u = new URL(url);
+        results.push({ url, host: u.hostname, displayPath: u.pathname || "/" });
+      } catch {
+        results.push({ url, host: url, displayPath: "/" });
+      }
+    }
+  }
+  return results;
+}
+
+export interface KeepLaunchIntent {
+  action: "note" | "checklist" | "voice" | "photo" | "sketch" | null;
+  shareTitle: string;
+  shareText: string;
+  shareUrl: string;
+}
+
+export function parseKeepLaunchIntent(search: string): KeepLaunchIntent {
+  const params = new URLSearchParams(String(search ?? "").replace(/^\?/, ""));
+  const rawAction = (params.get("action") ?? "").toLowerCase();
+  const validActions = ["note", "checklist", "voice", "photo", "sketch"] as const;
+  const action = (validActions as readonly string[]).includes(rawAction)
+    ? (rawAction as KeepLaunchIntent["action"])
+    : null;
+  return {
+    action,
+    shareTitle: params.get("share_title") ?? "",
+    shareText: params.get("share_text") ?? "",
+    shareUrl: params.get("share_url") ?? "",
+  };
+}
+
+export function reorderById<T extends { id: string }>(
+  items: T[],
+  fromId: string,
+  toId: string,
+): T[] {
+  const arr = [...items];
+  const fromIdx = arr.findIndex((x) => x.id === fromId);
+  const toIdx = arr.findIndex((x) => x.id === toId);
+  if (fromIdx === -1 || toIdx === -1) return arr;
+  const [moved] = arr.splice(fromIdx, 1);
+  arr.splice(toIdx, 0, moved);
+  return arr;
 }
