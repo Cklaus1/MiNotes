@@ -9,6 +9,8 @@ import { showToast, showUndoToast } from "../lib/toast";
 import { errorMessage } from "../lib/errors";
 import { openModeFrom, openInTab, preventMiddlePaste } from "../lib/openIntent";
 import Icon from "./Icon";
+import KeepQuickCapture from "./KeepQuickCapture";
+import KeepBoardView from "./KeepBoardView";
 import "./navigation.css";
 
 interface Props {
@@ -19,13 +21,17 @@ interface Props {
   onTrashPages?: (pages: Array<{ id: string; title: string }>) => Promise<void> | void;
   /** Something changed (pinned, moved, archived): sidebar and counts refresh. */
   onChanged?: () => void;
+  /** Open a brand-new whiteboard sketch attached to the given page (Keep 1-click Draw). */
+  onNewSketch?: (pageId: string) => void;
 }
 
 type SortField = "title" | "project" | "created_at" | "updated_at";
 type SortDir = "asc" | "desc";
 type Kind = "pages" | "journals" | "all";
+type ViewMode = "list" | "cards";
 const KINDS: Array<[Kind, string]> = [["pages", "Pages"], ["journals", "Journals"], ["all", "All"]];
 const KIND_KEY = "minotes-all-pages-kind";
+const VIEW_KEY = "minotes-all-pages-view";
 
 const pageEntry = (p: Page) => ({ notebook: "", kind: "page" as const, pageId: p.id, title: p.title });
 
@@ -64,7 +70,7 @@ function projectPaths(tree: FolderTreeRoot | null): Array<{ id: string; path: st
  * bulk actions on the ticked rows (move to a project, pin, archive, trash);
  * the keyboard moves between rows (↑/↓, Space ticks, Enter opens, Del trashes).
  */
-export default function AllPagesView({ activePageId, onPageClick, onClose, onTrashPages, onChanged }: Props) {
+export default function AllPagesView({ activePageId, onPageClick, onClose, onTrashPages, onChanged, onNewSketch }: Props) {
   const [pages, setPages] = useState<Page[] | null>(null);
   const [treeData, setTreeData] = useState<FolderTreeRoot | null>(null);
   const [pinnedIds, setPinnedIds] = useState<Set<string>>(new Set());
@@ -73,6 +79,9 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [kind, setKind] = useState<Kind>(() => {
     try { return (localStorage.getItem(KIND_KEY) as Kind) || "pages"; } catch { return "pages"; }
+  });
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "list"; } catch { return "list"; }
   });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -148,6 +157,11 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
     setKind(k);
     setSelected(new Set());
     try { localStorage.setItem(KIND_KEY, k); } catch { /* not remembered */ }
+  };
+
+  const chooseView = (v: ViewMode) => {
+    setViewMode(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* not remembered */ }
   };
 
   const toggle = (id: string, range: boolean) => {
@@ -298,9 +312,30 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
           data-testid="all-pages-filter"
         />
         <span className="all-pages-count" data-testid="all-pages-count">{plural(filtered.length, kind === "journals" ? "day" : "page")}</span>
+        <div className="tasks-filters keep-view-toggle" role="group" aria-label="Layout view">
+          <button
+            type="button"
+            className={`tasks-filter${viewMode === "list" ? " active" : ""}`}
+            onClick={() => chooseView("list")}
+            aria-pressed={viewMode === "list"}
+            data-testid="all-pages-view-list"
+          >
+            <Icon name="list" size={13} /> List
+          </button>
+          <button
+            type="button"
+            className={`tasks-filter${viewMode === "cards" ? " active" : ""}`}
+            onClick={() => chooseView("cards")}
+            aria-pressed={viewMode === "cards"}
+            data-testid="all-pages-view-cards"
+          >
+            <Icon name="kanban" size={13} /> Cards
+          </button>
+        </div>
         <button className="btn btn-sm tasks-close" onClick={onClose} title="Close (Esc)" aria-label="Close All Pages"><Icon name="x" size={14} /></button>
       </div>
-      {chosen.length > 0 && (
+      <KeepQuickCapture onCreated={() => { changed(); }} onNewSketch={onNewSketch} />
+      {viewMode === "list" && chosen.length > 0 && (
         <div className="all-pages-bulk" role="toolbar" aria-label="Selected pages" data-testid="all-pages-bulk">
           <span className="all-pages-bulk-count">{chosen.length} selected</span>
           <button className="btn btn-sm" disabled={anyJournal(chosen.map(c => c.id))} title={anyJournal(chosen.map(c => c.id)) ? "Journal days don't go into projects" : undefined} onClick={e => openMenu(e, chosen.map(c => c.id), "move")} data-testid="bulk-move">
@@ -318,6 +353,16 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
           <button className="btn btn-sm all-pages-bulk-clear" onClick={() => setSelected(new Set())}>Clear selection</button>
         </div>
       )}
+      {viewMode === "cards" ? (
+        <KeepBoardView
+          pages={filtered}
+          pinnedIds={pinnedIds}
+          onPageClick={onPageClick}
+          onPinToggle={(id, pin) => setPinned([id], pin)}
+          onArchive={(id) => archive([id])}
+          onChanged={changed}
+        />
+      ) : (
       <div className="all-pages-table-wrap">
         <table className="all-pages-table" aria-rowcount={filtered.length}>
           <thead>
@@ -397,6 +442,7 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
           </tbody>
         </table>
       </div>
+      )}
       {menu && (
         <ContextMenuPortal x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
           {menu.mode === "actions" ? (
