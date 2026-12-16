@@ -9,6 +9,7 @@ import { showToast, showUndoToast } from "../lib/toast";
 import { errorMessage } from "../lib/errors";
 import { openModeFrom, openInTab, preventMiddlePaste } from "../lib/openIntent";
 import Icon from "./Icon";
+import { getSettings } from "../lib/settings";
 import KeepQuickCapture from "./KeepQuickCapture";
 import KeepBoardView from "./KeepBoardView";
 import "./navigation.css";
@@ -83,6 +84,12 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     try { return localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "list"; } catch { return "list"; }
   });
+  const [quickCaptureEnabled, setQuickCaptureEnabled] = useState(() => getSettings().keepQuickCaptureEnabled);
+  useEffect(() => {
+    const on = () => setQuickCaptureEnabled(getSettings().keepQuickCaptureEnabled);
+    window.addEventListener("minotes-settings-changed", on);
+    return () => window.removeEventListener("minotes-settings-changed", on);
+  }, []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -334,7 +341,9 @@ export default function AllPagesView({ activePageId, onPageClick, onClose, onTra
         </div>
         <button className="btn btn-sm tasks-close" onClick={onClose} title="Close (Esc)" aria-label="Close All Pages"><Icon name="x" size={14} /></button>
       </div>
-      <KeepQuickCapture onCreated={() => { changed(); }} onNewSketch={onNewSketch} />
+      {(quickCaptureEnabled || viewMode === "cards") && (
+        <KeepQuickCapture onCreated={() => { changed(); }} onNewSketch={onNewSketch} />
+      )}
       {viewMode === "list" && chosen.length > 0 && (
         <div className="all-pages-bulk" role="toolbar" aria-label="Selected pages" data-testid="all-pages-bulk">
           <span className="all-pages-bulk-count">{chosen.length} selected</span>

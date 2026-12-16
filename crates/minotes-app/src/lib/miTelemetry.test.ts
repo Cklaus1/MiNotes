@@ -41,15 +41,19 @@ describe("mi_telemetry/1 client (MiNotes)", () => {
     clearMiTelemetry();
   });
 
-  it("defaults to local mode and respects off mode without writing", () => {
-    expect(getTelemetryMode()).toBe("local");
-    setTelemetryMode("off");
+  it("defaults to off (privacy-first) and respects explicit local mode", () => {
     expect(getTelemetryMode()).toBe("off");
     expect(emitMiTelemetry({ event: "search", latency_ms: 8 })).toBe(false);
     expect(getRecentMiTelemetry()).toHaveLength(0);
+
+    setTelemetryMode("local");
+    expect(getTelemetryMode()).toBe("local");
+    expect(emitMiTelemetry({ event: "search", latency_ms: 8 })).toBe(true);
+    expect(getRecentMiTelemetry()).toHaveLength(1);
   });
 
   it("scrubs secrets and enforces the 200-item bounded ring buffer", () => {
+    setTelemetryMode("local");
     expect(
       emitMiTelemetry({
         event: "undo_override",
@@ -80,7 +84,7 @@ describe("mi_telemetry/1 client (MiNotes)", () => {
   it("validates http(s) endpoints and fails quietly when remote fetch rejects", async () => {
     expect(setTelemetryEndpoint("javascript:alert(1)")).toBe(false);
     expect(getTelemetryEndpoint()).toBe("");
-    expect(setTelemetryEndpoint("https://gpumaster.tail6765ef.ts.net/v1/omnisurface/telemetry/ingest")).toBe(true);
+    expect(setTelemetryEndpoint("https://telemetry.example.com/v1/ingest")).toBe(true);
     setTelemetryMode("remote");
 
     const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));

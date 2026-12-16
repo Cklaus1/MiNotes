@@ -34,6 +34,7 @@ import {
 } from "../lib/keepModel";
 import { showToast } from "../lib/toast";
 import { errorMessage } from "../lib/errors";
+import { resolveExternalHubUrl } from "../lib/settings";
 import Icon from "./Icon";
 
 interface Props {
@@ -58,6 +59,10 @@ const BASE_FILTERS: Array<[KeepFilterKind, string]> = [
 ];
 
 function resolveOmniSurfaceBase(): string {
+  try {
+    const cfg = resolveExternalHubUrl();
+    if (cfg) return cfg;
+  } catch { /* ignore */ }
   try {
     const custom = localStorage.getItem("minotes-omnisurface-url");
     if (custom && /^https?:\/\//i.test(custom)) return custom.replace(/\/+$/, "");
@@ -405,7 +410,7 @@ export default function KeepBoardView({
   const handleGrabImageText = async (pageId: string, imgSrc: string) => {
     const base = resolveOmniSurfaceBase();
     if (!base) {
-      showToast("Set localStorage 'minotes-omnisurface-url' to your OmniSurface node for local GPU OCR.");
+      showToast("Enable External Hub / OCR in Settings → Plugins to use image OCR.");
       return;
     }
     setOcrBusyId(pageId);
@@ -530,7 +535,7 @@ export default function KeepBoardView({
       }
       setTidyPlan(null);
       onChanged?.();
-      showToast(applied ? `Mel Auto-Tidy applied ${applied} cleanups` : "Board is already tidy!");
+      showToast(applied ? `Auto-Tidy applied ${applied} cleanups` : "Board is already tidy!");
     } catch (e) {
       showToast(`Auto-Tidy error: ${errorMessage(e)}`);
     }
@@ -987,6 +992,7 @@ export default function KeepBoardView({
             <Icon name="copy" size={13} />
           </button>
 
+          {resolveOmniSurfaceBase() && (
           <div className="keep-color-wrap">
             <button
               type="button"
@@ -997,20 +1003,20 @@ export default function KeepBoardView({
                 setShareRoomInput(sharedRoom || "general");
                 setOpenShareCard((prev) => (prev === p.id ? null : p.id));
               }}
-              title="Share to MiRooms / Mel"
-              aria-label="Share to MiRooms or Mel"
+              title="Share to Hub"
+              aria-label="Share to hub"
             >
               <Icon name="external" size={13} />
             </button>
             {openShareCard === p.id && (
-              <div className="keep-reminder-popover" role="menu" aria-label="Share to MiRooms">
+              <div className="keep-reminder-popover" role="menu" aria-label="Share to hub">
                 <input
                   type="text"
                   className="keep-reminder-custom"
                   value={shareRoomInput}
                   onChange={(e) => setShareRoomInput(e.target.value)}
                   placeholder="Room slug (e.g. general)"
-                  aria-label="MiRooms room slug"
+                  aria-label="Hub room slug"
                 />
                 <button
                   type="button"
@@ -1031,6 +1037,7 @@ export default function KeepBoardView({
               </div>
             )}
           </div>
+          )}
 
           <button
             type="button"
@@ -1084,7 +1091,7 @@ export default function KeepBoardView({
             onClick={handleOpenAutoTidy}
             data-testid="keep-autotidy-btn"
           >
-            <Icon name="sparkles" size={13} /> Auto-Tidy (Mel)
+            <Icon name="sparkles" size={13} /> Auto-Tidy
           </button>
           <button
             type="button"
@@ -1093,7 +1100,7 @@ export default function KeepBoardView({
             onClick={() => keepImportRef.current?.click()}
             data-testid="keep-import-takeout-btn"
           >
-            <Icon name="file-plus" size={13} /> {importingKeep ? "Importing…" : "Import Keep (.zip)"}
+            <Icon name="file-plus" size={13} /> {importingKeep ? "Importing…" : "Import Google Keep (.zip)"}
           </button>
           <input
             ref={keepImportRef}
@@ -1109,7 +1116,7 @@ export default function KeepBoardView({
       {tidyPlan && (
         <div className="keep-autotidy-panel" data-testid="keep-autotidy-panel">
           <div className="keep-autotidy-head">
-            <strong>Mel Auto-Tidy Preview</strong>
+            <strong>Auto-Tidy Preview</strong>
             <div className="keep-autotidy-actions">
               <button type="button" className="btn btn-sm btn-primary" onClick={() => void handleApplyAutoTidy()}>
                 Apply Plan

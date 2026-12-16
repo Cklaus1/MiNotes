@@ -130,7 +130,7 @@ interface Props {
   selectedJournalDate?: string | null;
   /** Opens flashcard review (shown once any flashcard exists). */
   onReviewClick?: () => void;
-  activeMode: "graph" | "mindmap" | "whiteboard" | "kanban" | "pages" | "id-vault" | null;
+  activeMode: "graph" | "mindmap" | "whiteboard" | "kanban" | "pages" | "id-vault" | "suite" | null;
   refreshKey: number;
   /** Open the Trash / Archive views in the main pane. */
   onTrashClick?: () => void;

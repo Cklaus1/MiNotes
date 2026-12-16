@@ -22,6 +22,7 @@ import {
 } from "../lib/vaultSuite";
 import { showToast } from "../lib/toast";
 import { errorMessage } from "../lib/errors";
+import { resolveExternalHubUrl } from "../lib/settings";
 import Icon from "./Icon";
 
 interface Props {
@@ -230,7 +231,8 @@ export default function ProductivitySuiteView({ onClose, onChanged }: Props) {
   };
 
   const ledgerSummary = summarizeLedger(ledger);
-  const bookmarklet = buildClipperBookmarklet("http://100.83.207.2:18496/v1/omnisurface/minotes/clip");
+  const hubUrl = resolveExternalHubUrl();
+  const bookmarklet = hubUrl ? buildClipperBookmarklet(`${hubUrl}/v1/omnisurface/minotes/clip`) : "";
 
   return (
     <div className="suite-view" data-testid="productivity-suite-view" style={{ padding: 18, overflowY: "auto", height: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
@@ -319,9 +321,15 @@ export default function ProductivitySuiteView({ onClose, onChanged }: Props) {
 
       {tab === "clipper" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-            Browser Bookmarklet: <a href={bookmarklet}>Clip to MiNotes</a> (drag to bookmarks bar)
-          </div>
+          {hubUrl ? (
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              Browser Bookmarklet: <a href={bookmarklet}>Clip to MiNotes</a> (drag to bookmarks bar)
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              Enable External Hub / OCR in Settings → Plugins to use the web clipper.
+            </div>
+          )}
           <textarea rows={3} placeholder="Paste raw HTML snippet to convert into clean Markdown note…" value={clipHtml} onChange={(e) => setClipHtml(e.target.value)} style={{ padding: 8 }} />
           <button type="button" className="btn btn-sm btn-primary" style={{ alignSelf: "flex-start" }} onClick={() => void handleClipHtml()}>Clean &amp; Save Web Clip</button>
           {clipPreview && <pre style={{ fontSize: 12, whiteSpace: "pre-wrap" }}>{clipPreview}</pre>}

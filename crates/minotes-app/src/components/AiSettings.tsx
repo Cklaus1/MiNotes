@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import * as api from "../lib/api";
 import { remoteHost } from "../lib/aiEndpoint";
+import { DEFAULT_LOOPGATE_MODEL, DEFAULT_LOOPGATE_URL, getSettings, updateSettings } from "../lib/settings";
 import { useLayer } from "../lib/layers";
 import { useDialogFocus } from "../lib/dialogFocus";
+
+type UiProviderKind = api.AiProviderKind | "loopgate";
 
 interface Props {
   open: boolean;
@@ -35,6 +38,11 @@ function flattenFolders(nodes: api.FolderTree[], depth = 0): Array<{ id: string;
 export default function AiSettings({ open, onClose, onSaved }: Props) {
   const [status, setStatus] = useState<api.AiStatus | null>(null);
   const [draft, setDraft] = useState<api.AiSettings | null>(null);
+  const [uiProvider, setUiProvider] = useState<UiProviderKind>("off");
+  const [loopgatePluginEnabled, setLoopgatePluginEnabled] = useState(() => getSettings().loopgatePluginEnabled);
+  const [loopgateModels, setLoopgateModels] = useState<string[]>([]);
+  const [loopgateProbing, setLoopgateProbing] = useState(false);
+  const [loopgateProbeError, setLoopgateProbeError] = useState<string | null>(null);
   const [models, setModels] = useState<api.AiModelList | null>(null);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [folders, setFolders] = useState<Array<{ id: string; name: string; depth: number }>>([]);
@@ -45,11 +53,26 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
   const [encrypted, setEncrypted] = useState(false);
 
   useEffect(() => {
+    const syncPlugin = () => setLoopgatePluginEnabled(getSettings().loopgatePluginEnabled);
+    window.addEventListener("minotes-settings-changed", syncPlugin);
+    return () => window.removeEventListener("minotes-settings-changed", syncPlugin);
+  }, []);
+
+  useEffect(() => {
     if (!open) return;
+    const appCfg = getSettings();
+    setLoopgatePluginEnabled(appCfg.loopgatePluginEnabled);
+    setLoopgateModels([]);
+    setLoopgateProbeError(null);
     api.getNotebookSession().then(s => setEncrypted(!!s?.encrypted)).catch(() => setEncrypted(false));
     setMessage(null);
     setKeyInput("");
-    api.aiGetStatus().then(s => { setStatus(s); setDraft(structuredClone(s.settings)); }).catch(e => setMessage({ text: String(e), error: true }));
+    api.aiGetStatus().then(s => {
+      setStatus(s);
+      setDraft(structuredClone(s.settings));
+      const useLoopgate = s.settings.provider === "local" && appCfg.loopgatePluginEnabled && appCfg.loopgateActive;
+      setUiProvider(useLoopgate ? "loopgate" : s.settings.provider);
+    }).catch(e => setMessage({ text: String(e), error: true }));
     api.getFolderTree().then(t => setFolders(flattenFolders(t?.folders ?? []))).catch(() => setFolders([]));
   }, [open]);
 
@@ -78,6 +101,12 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
       : draft.scope.kind === "page" ? "the page you have open"
       : (folders.filter(f => draft.scope.folder_ids.includes(f.id)).map(f => f.name).join(", ") || "the selected folders");
     if (draft.provider === "off") return "AI is off: no note content leaves this device.";
+    if (uiProvider === "loopgate") {
+      const remote = remoteHost(draft.local.base_url);
+      return remote
+        ? `Your notes in ${scope} are sent to your LoopGate (MiCode / CereWorld) server at ${remote} when you use AI features.`
+        : `Your notes in ${scope} are sent only to your local LoopGate (MiCode / CereWorld) server at ${draft.local.base_url} when you use AI features.`;
+    }
     if (draft.provider === "local") {
       const remote = remoteHost(draft.local.base_url);
       return remote
@@ -88,7 +117,7 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
     const who = PROVIDER_NAMES[prefix] ?? (prefix ? prefix[0].toUpperCase() + prefix.slice(1) : "the model's provider");
     return `Your notes in ${scope} are sent to OpenRouter and ${who} when you use AI features.`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft, folders, recommended]);
+  }, [draft, uiProvider, folders, recommended]);
 
   const panelRef = useRef<HTMLDivElement>(null);
   useDialogFocus(panelRef, open, { trap: false, initialFocus: false });
@@ -107,16 +136,79 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
     });
   };
 
+  const selectProvider = (next: UiProviderKind) => {
+    setUiProvider(next);
+    setLoopgateProbeError(null);
+    if (next === "loopgate") {
+      const appCfg = getSettings();
+      const lgUrl = (appCfg.loopgateUrl || DEFAULT_LOOPGATE_URL).trim();
+      const lgModel = (appCfg.loopgateModel || DEFAULT_LOOPGATE_MODEL).trim();
+      update(d => {
+        d.provider = "local";
+        if (!d.local.base_url.trim() || d.local.base_url.includes("11434")) {
+          d.local.base_url = lgUrl;
+        }
+        if (!d.local.model.trim()) {
+          d.local.model = lgModel;
+        }
+        d.local.supports_tools = true;
+      });
+    } else {
+      update(d => { d.provider = next; });
+    }
+  };
+
+  const detectLoopgateModels = async () => {
+    if (!draft) return;
+    const base = draft.local.base_url.trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) {
+      setLoopgateProbeError("Enter an http:// or https:// LoopGate endpoint first.");
+      return;
+    }
+    setLoopgateProbing(true);
+    setLoopgateProbeError(null);
+    try {
+      const url = base.endsWith("/v1") ? `${base}/models` : `${base}/v1/models`;
+      const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = (await resp.json()) as { data?: Array<{ id?: string }> };
+      const ids = (json.data ?? []).map(m => String(m.id ?? "").trim()).filter(Boolean);
+      setLoopgateModels(ids);
+      if (ids.length > 0 && !draft.local.model.trim()) {
+        update(d => { d.local.model = ids[0]; });
+      }
+      if (ids.length === 0) {
+        setLoopgateProbeError("Connected, but the endpoint returned no models.");
+      }
+    } catch (e) {
+      setLoopgateProbeError(`Could not reach LoopGate endpoint: ${String(e)}`);
+    } finally {
+      setLoopgateProbing(false);
+    }
+  };
+
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     try {
       const toSave = structuredClone(draft);
+      if (uiProvider === "loopgate") {
+        toSave.provider = "local";
+      }
       // Pin the preselected recommendation so the choice is explicit.
       if (toSave.provider === "openrouter" && recommended && !toSave.models.interactive) toSave.models.interactive = recommended;
       const s = await api.aiSaveSettings(toSave);
       setStatus(s);
       setDraft(structuredClone(s.settings));
+      updateSettings({
+        loopgateActive: uiProvider === "loopgate",
+        ...(uiProvider === "loopgate"
+          ? {
+            loopgateUrl: toSave.local.base_url.trim() || DEFAULT_LOOPGATE_URL,
+            loopgateModel: toSave.local.model.trim() || DEFAULT_LOOPGATE_MODEL,
+          }
+          : {}),
+      });
       setMessage({ text: s.configured ? "Saved. AI is ready." : `Saved. ${s.problem ?? ""}`, error: false });
       onSaved();
     } catch (e) {
@@ -175,10 +267,13 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
                   ["off", "Off", "No AI features. Nothing leaves this device."],
                   ["openrouter", "OpenRouter", "Cloud models (Claude, GPT, Gemini…) with your OpenRouter key."],
                   ["local", "Local model", "An OpenAI-compatible server on this computer (Ollama, LM Studio)."],
-                ] as const).map(([value, label, hint]) => (
-                  <label key={value} className={`ai-provider-option${draft.provider === value ? " selected" : ""}`}>
-                    <input type="radio" name="ai-provider" value={value} checked={draft.provider === value}
-                      onChange={() => update(d => { d.provider = value; })} data-testid={`ai-provider-${value}`} />
+                  ...(loopgatePluginEnabled
+                    ? ([["loopgate", "LoopGate (MiCode / CereWorld)", "Route Ask AI through your local or LAN LoopGate / CereWorld server."]] as const)
+                    : []),
+                ] as ReadonlyArray<readonly [UiProviderKind, string, string]>).map(([value, label, hint]) => (
+                  <label key={value} className={`ai-provider-option${uiProvider === value ? " selected" : ""}`}>
+                    <input type="radio" name="ai-provider" value={value} checked={uiProvider === value}
+                      onChange={() => selectProvider(value)} data-testid={`ai-provider-${value}`} />
                     <span className="ai-provider-label">{label}</span>
                     <span className="ai-provider-hint">{hint}</span>
                   </label>
@@ -238,7 +333,7 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
               </>
             )}
 
-            {draft.provider === "local" && (
+            {uiProvider === "local" && (
               <div className="settings-section">
                 <div className="settings-section-title">Local model</div>
                 <label className="ai-field">
@@ -266,6 +361,54 @@ export default function AiSettings({ open, onClose, onSaved }: Props) {
                   <input type="checkbox" checked={draft.local.supports_tools} onChange={e => update(d => { d.local.supports_tools = e.target.checked; })} />
                   Model supports tool calling (otherwise MiNotes searches first and sends the results)
                 </label>
+              </div>
+            )}
+
+            {uiProvider === "loopgate" && (
+              <div className="settings-section" data-testid="ai-loopgate-section">
+                <div className="settings-section-title ai-title-row">
+                  <span>LoopGate (MiCode / CereWorld)</span>
+                  <button type="button" className="ai-link" onClick={() => void detectLoopgateModels()} disabled={loopgateProbing}>
+                    {loopgateProbing ? "Detecting…" : "Detect models"}
+                  </button>
+                </div>
+                <label className="ai-field">
+                  <span>LoopGate endpoint (OpenAI-compatible)</span>
+                  <input className="ai-text" placeholder={DEFAULT_LOOPGATE_URL} value={draft.local.base_url}
+                    onChange={e => update(d => { d.local.base_url = e.target.value; })}
+                    data-testid="ai-loopgate-url" />
+                </label>
+                {remote && (
+                  <div className="ai-remote-warning" data-testid="ai-remote-warning" role="alert">
+                    <p><strong>{remote} is not on this computer.</strong> Notes will be sent to your LoopGate server at {remote} whenever you use AI features.</p>
+                    <label className="ai-check">
+                      <input type="checkbox" checked={draft.local.confirmed_remote_host === remote}
+                        onChange={e => update(d => { d.local.confirmed_remote_host = e.target.checked ? remote : null; })}
+                        data-testid="ai-remote-confirm" />
+                      Send my notes to {remote}
+                    </label>
+                  </div>
+                )}
+                {loopgateProbeError && <p className="ai-error">{loopgateProbeError}</p>}
+                {loopgateModels.length > 0 && (
+                  <label className="ai-field">
+                    <span>Detected models</span>
+                    <select className="settings-select" value={draft.local.model}
+                      onChange={e => update(d => { d.local.model = e.target.value; })}>
+                      {loopgateModels.map(id => <option key={id} value={id}>{id}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="ai-field">
+                  <span>Model name</span>
+                  <input className="ai-text" placeholder={DEFAULT_LOOPGATE_MODEL} value={draft.local.model}
+                    onChange={e => update(d => { d.local.model = e.target.value; })} data-testid="ai-loopgate-model" />
+                </label>
+                <label className="ai-check">
+                  <input type="checkbox" checked={draft.local.supports_tools} onChange={e => update(d => { d.local.supports_tools = e.target.checked; })} />
+                  Model supports tool calling (recommended for MiCode / CereWorld)
+                </label>
+                <p className="ai-help">Enabled via Settings → Plugins. Turn off the LoopGate plugin anytime to hide this provider.</p>
               </div>
             )}
 

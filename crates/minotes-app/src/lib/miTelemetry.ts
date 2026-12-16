@@ -1,7 +1,7 @@
 /**
  * Local-first `mi_telemetry/1` RSI telemetry client for MiNotes (Android + Desktop + Web).
  *
- * Enforces the unified 3-mode privacy contract (`off | local | remote`, default `local`):
+ * Enforces the unified 3-mode privacy contract (`off | local | remote`, default `off`):
  * - `off`    -> writes nothing, sends nothing.
  * - `local`  -> appends scrubbed records to a bounded 200-item localStorage ring buffer (zero network calls).
  * - `remote` -> writes locally + best-effort non-blocking POST (<= 1.5s timeout, silent if unreachable).
@@ -55,7 +55,7 @@ function safeStorage(): Storage | null {
 }
 
 export function getTelemetryMode(): MiTelemetryMode {
-  const raw = (safeStorage()?.getItem(KEY_MODE) ?? "local").trim().toLowerCase();
+  const raw = (safeStorage()?.getItem(KEY_MODE) ?? "off").trim().toLowerCase();
   if (raw === "off" || raw === "0" || raw === "false") return "off";
   if (raw === "remote") return "remote";
   return "local";

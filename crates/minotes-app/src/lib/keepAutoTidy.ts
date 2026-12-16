@@ -1,5 +1,5 @@
 /**
- * Mel Auto-Tidy / AI De-Dupe planner.
+ * Auto-Tidy / AI de-duplication planner.
  * Pure functions — zero deps, zero side effects.
  */
 

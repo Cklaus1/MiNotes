@@ -96,6 +96,12 @@ type MainView = null | "tasks" | "pages" | "trash" | "archive";
 // ── End AI platform ──
 
 export default function App() {
+  const [appSettings, setAppSettings] = useState(() => getSettings());
+  useEffect(() => {
+    const on = () => setAppSettings(getSettings());
+    window.addEventListener("minotes-settings-changed", on);
+    return () => window.removeEventListener("minotes-settings-changed", on);
+  }, []);
   const [activePage, setActivePage] = useState<api.PageTree | null>(null);
   // Navigation token: bumped on every navigation. Every async page fetch captures it
   // and drops its result if the user navigated in the meantime, so a slow or

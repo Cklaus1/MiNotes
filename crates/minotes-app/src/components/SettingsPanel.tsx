@@ -4,6 +4,7 @@ import RemoteImageSettings from "./RemoteImageSettings";
 import SecuritySettings from "./SecuritySettings";
 import { prettyPath } from "../lib/notebooks";
 import { getSettings, updateSettings, type MiNotesSettings } from "../lib/settings";
+import { setTelemetryMode, type MiTelemetryMode } from "../lib/miTelemetry";
 import { getTheme, listThemes, setTheme, THEMES_CHANGED_EVENT, type ThemeDefinition } from "../lib/theme";
 import ThemeManagerDialog from "./ThemeManagerDialog";
 import * as api from "../lib/api";
@@ -427,6 +428,144 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
           </div>
         </div>
 
+        {/* Plugins — optional modules & integrations, all off by default */}
+        <div className="settings-section" data-section="plugins" data-testid="settings-plugins">
+          <div className="settings-section-title">Plugins</div>
+          <div className="nb-hint">Optional modules and integrations — all off by default until you turn them on.</div>
+
+          <div className="settings-row">
+            <span className="settings-row-label" title="Adds LoopGate as a 4th AI provider option in Ask AI settings">
+              LoopGate AI (MiCode / CereWorld)
+            </span>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                aria-label="LoopGate AI (MiCode / CereWorld)"
+                data-testid="plugin-toggle-loopgate"
+                checked={settings.loopgatePluginEnabled}
+                onChange={e => toggle("loopgatePluginEnabled", e.target.checked)}
+              />
+              <span className="settings-toggle-slider" />
+            </label>
+          </div>
+          {settings.loopgatePluginEnabled && (
+            <div className="settings-advanced-content" data-testid="plugin-config-loopgate">
+              <div className="settings-row">
+                <span className="settings-row-label">LoopGate endpoint</span>
+                <input
+                  type="url"
+                  className="settings-input"
+                  data-testid="plugin-loopgate-url"
+                  value={settings.loopgateUrl}
+                  placeholder="http://127.0.0.1:18308/v1"
+                  onChange={e => toggle("loopgateUrl", e.target.value)}
+                />
+              </div>
+              <div className="settings-row">
+                <span className="settings-row-label">Default model</span>
+                <input
+                  type="text"
+                  className="settings-input"
+                  data-testid="plugin-loopgate-model"
+                  value={settings.loopgateModel}
+                  placeholder="Qwen3.8-Flash-Next"
+                  onChange={e => toggle("loopgateModel", e.target.value)}
+                />
+              </div>
+              <div className="settings-row">
+                <span className="settings-row-label">Select LoopGate in Ask AI</span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  data-testid="plugin-loopgate-open-ai"
+                  onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("minotes:open-ai", { detail: "settings" })); }}
+                >
+                  Open AI provider…
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="settings-row">
+            <span className="settings-row-label" title="Show the inline quick-capture bar above List view in All Pages (also available in Cards view)">
+              Quick-Capture Bar
+            </span>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                aria-label="Quick-Capture Bar"
+                data-testid="plugin-toggle-quick-capture"
+                checked={settings.keepQuickCaptureEnabled}
+                onChange={e => toggle("keepQuickCaptureEnabled", e.target.checked)}
+              />
+              <span className="settings-toggle-slider" />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <span className="settings-row-label" title="Encrypted local vault for IDs, passports, and cards in the sidebar">
+              Personal ID Vault
+            </span>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                aria-label="Personal ID Vault"
+                data-testid="plugin-toggle-id-vault"
+                checked={settings.idVaultEnabled}
+                onChange={e => toggle("idVaultEnabled", e.target.checked)}
+              />
+              <span className="settings-toggle-slider" />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <span className="settings-row-label" title="Bookmarks, web clipper, receipts ledger, and revision tools in the sidebar">
+              Productivity Suite
+            </span>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                aria-label="Productivity Suite"
+                data-testid="plugin-toggle-productivity-suite"
+                checked={settings.productivitySuiteEnabled}
+                onChange={e => toggle("productivitySuiteEnabled", e.target.checked)}
+              />
+              <span className="settings-toggle-slider" />
+            </label>
+          </div>
+
+          <div className="settings-row">
+            <span className="settings-row-label" title="Connect an optional self-hosted hub URL for image OCR, web clipper, and note sharing">
+              External Hub / OCR
+            </span>
+            <label className="settings-toggle">
+              <input
+                type="checkbox"
+                aria-label="External Hub / OCR"
+                data-testid="plugin-toggle-external-hub"
+                checked={settings.externalHubEnabled}
+                onChange={e => toggle("externalHubEnabled", e.target.checked)}
+              />
+              <span className="settings-toggle-slider" />
+            </label>
+          </div>
+          {settings.externalHubEnabled && (
+            <div className="settings-advanced-content" data-testid="plugin-config-external-hub">
+              <div className="settings-row">
+                <span className="settings-row-label">External Hub URL</span>
+                <input
+                  type="url"
+                  className="settings-input"
+                  data-testid="plugin-external-hub-url"
+                  value={settings.externalHubUrl}
+                  placeholder="https://hub.example.com"
+                  onChange={e => toggle("externalHubUrl", e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Advanced — collapsible */}
         <div className="settings-section">
           <div
@@ -498,6 +637,23 @@ export default function SettingsPanel({ open, onClose, onOpenSync, onOpenCssSnip
                   </select>
                 </div>
               )}
+              <div className="settings-row">
+                <span className="settings-row-label">Local Telemetry</span>
+                <select
+                  className="settings-select"
+                  value={settings.telemetryMode}
+                  onChange={e => {
+                    const mode = e.target.value as MiTelemetryMode;
+                    const updated = updateSettings({ telemetryMode: mode });
+                    setTelemetryMode(mode);
+                    setSettings(updated);
+                  }}
+                >
+                  <option value="off">Off</option>
+                  <option value="local">Local</option>
+                  <option value="remote">Remote</option>
+                </select>
+              </div>
             </div>
           )}
         </div>

@@ -31,11 +31,34 @@ export interface MiNotesSettings {
   autoLockMinutes: number;
   /** What "+" / Ctrl+T opens in the new tab (PRD-tabs §3.3; default today's journal). */
   newTabOpens: NewTabDestination;
+  /** Privacy-first telemetry: off (default), local (in-app ring buffer), remote. */
+  telemetryMode: "off" | "local" | "remote";
+  /** Plugin: show the inline quick-capture bar above List view in All Pages (default: off). */
+  keepQuickCaptureEnabled: boolean;
+  /** Plugin: show the Personal ID Vault button in the sidebar (default: off). */
+  idVaultEnabled: boolean;
+  /** Plugin: show the Productivity Suite button in the sidebar (default: off). */
+  productivitySuiteEnabled: boolean;
+  /** Plugin: enable External Hub / OCR & web-clipper integration (default: off). */
+  externalHubEnabled: boolean;
+  /** Optional external hub / OCR / web-clipper base URL (empty = unconfigured). */
+  externalHubUrl: string;
+  /** Plugin: expose LoopGate (MiCode / CereWorld) as a 4th AI provider (default: off). */
+  loopgatePluginEnabled: boolean;
+  /** Whether the user's saved AI provider is currently routed through the LoopGate plugin. */
+  loopgateActive: boolean;
+  /** Saved LoopGate / CereWorld OpenAI-compatible base URL. */
+  loopgateUrl: string;
+  /** Saved default model ID for LoopGate / CereWorld. */
+  loopgateModel: string;
 }
 
 export type NewTabDestination = "journal" | "page" | "pages" | "search";
 
 const STORAGE_KEY = "minotes-settings";
+
+export const DEFAULT_LOOPGATE_URL = "http://127.0.0.1:18308/v1";
+export const DEFAULT_LOOPGATE_MODEL = "Qwen3.8-Flash-Next";
 
 const DEFAULTS: MiNotesSettings = {
   obsidianEditorEnabled: false,
@@ -50,6 +73,16 @@ const DEFAULTS: MiNotesSettings = {
   remoteImages: "ask",
   autoLockMinutes: 15,
   newTabOpens: "journal",
+  telemetryMode: "off",
+  keepQuickCaptureEnabled: false,
+  idVaultEnabled: false,
+  productivitySuiteEnabled: false,
+  externalHubEnabled: false,
+  externalHubUrl: "",
+  loopgatePluginEnabled: false,
+  loopgateActive: false,
+  loopgateUrl: DEFAULT_LOOPGATE_URL,
+  loopgateModel: DEFAULT_LOOPGATE_MODEL,
 };
 
 export function getSettings(): MiNotesSettings {
@@ -62,11 +95,29 @@ export function getSettings(): MiNotesSettings {
   }
 }
 
+/** Returns the normalized http(s) External Hub base URL if the plugin is enabled, else "". */
+export function resolveExternalHubUrl(settings: MiNotesSettings = getSettings()): string {
+  if (!settings.externalHubEnabled) return "";
+  const trimmed = (settings.externalHubUrl ?? "").trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) return "";
+  return trimmed.replace(/\/+$/, "");
+}
+
 export function updateSettings(partial: Partial<MiNotesSettings>): MiNotesSettings {
   const current = getSettings();
-  const updated = { ...current, ...partial };
+  const updated: MiNotesSettings = { ...current, ...partial };
+  if (partial.loopgatePluginEnabled === false) {
+    updated.loopgateActive = false;
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  window.dispatchEvent(new CustomEvent("minotes-settings-changed", { detail: updated }));
+  if (partial.telemetryMode) {
+    // Keep the telemetry module's own storage key in sync so getTelemetryMode()
+    // (which reads minotes.telemetry.mode) matches the settings UI.
+    try { localStorage.setItem("minotes.telemetry.mode", updated.telemetryMode); } catch { /* ignore */ }
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("minotes-settings-changed", { detail: updated }));
+  }
   return updated;
 }
 

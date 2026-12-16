@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "../lib/api";
+import { getSettings } from "../lib/settings";
 import { useLayer } from "../lib/layers";
 
 interface Props {
@@ -249,7 +250,9 @@ export default function AskPanel({ open, onClose, activePageId, onOpenBlock, onO
               <span className="ai-spend">
                 {status?.settings.provider === "openrouter"
                   ? `${money(status.spend_this_month_usd)} of ${money(status.settings.monthly_cap_usd)} this month`
-                  : status?.settings.provider === "local" ? "Local model · free" : ""}
+                  : status?.settings.provider === "local"
+                    ? (getSettings().loopgatePluginEnabled && getSettings().loopgateActive ? "LoopGate (MiCode / CereWorld)" : "Local model · free")
+                    : ""}
               </span>
               {running
                 ? <button className="btn" onClick={stop}>Stop</button>
