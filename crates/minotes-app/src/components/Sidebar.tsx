@@ -135,13 +135,14 @@ interface Props {
   /** Open the Trash / Archive views in the main pane. */
   onTrashClick?: () => void;
   onArchiveClick?: () => void;
+  onSuiteClick?: () => void;
   /** The main-pane view shown (marks Trash / Archive / Pages as current). */
   activeView?: string | null;
 }
 
 export default function Sidebar({
   activePage, stats, onPageClick, onCreatePage, onDeletePage,
-  onJournalClick, onSearchClick, onGraphClick, onMindmapClick, onWhiteboardClick, onKanbanClick, onPagesClick, onIdVaultClick, onSettingsClick, onFolderSettings, onTodoBadgeClick, tasksOpen, selectedJournalDate, activeMode, refreshKey,
+  onJournalClick, onSearchClick, onGraphClick, onMindmapClick, onWhiteboardClick, onKanbanClick, onPagesClick, onIdVaultClick, onSuiteClick, onSettingsClick, onFolderSettings, onTodoBadgeClick, tasksOpen, selectedJournalDate, activeMode, refreshKey,
   onReviewClick, onToggleSidebar, onTrashClick, onArchiveClick, activeView,
 }: Props) {
   const [newTitle, setNewTitle] = useState("");
@@ -792,6 +793,11 @@ export default function Sidebar({
           {onIdVaultClick && (
             <button className={`stats-mode-btn ${activeMode === "id-vault" ? "active" : ""}`} onClick={onIdVaultClick} title="Personal ID Vault" data-testid="sidebar-id-vault">
               <Icon name="lock" size={18} /><span>ID Vault</span>
+            </button>
+          )}
+          {onSuiteClick && (
+            <button className={`stats-mode-btn ${activeMode === "suite" ? "active" : ""}`} onClick={onSuiteClick} title="Productivity Suite" data-testid="sidebar-suite">
+              <Icon name="sparkles" size={18} /><span>Suite</span>
             </button>
           )}
         </div>
