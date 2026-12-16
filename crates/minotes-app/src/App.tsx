@@ -143,6 +143,25 @@ export default function App() {
     else setSidebarCollapsed(v => { saveSidebarCollapsed(!v); return !v; });
   }, []);
   useLayer(drawerWidth && drawerOpen, "panel", () => setDrawerOpen(false));
+  // Touch edge-swipe to open/close drawer
+  const touchStartRef = useRef<{x: number, y: number} | null>(null);
+  const onTouchStart = useCallback((e: React.TouchEvent) => {
+    if (!drawerWidth || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  }, [drawerWidth]);
+  const onTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (!drawerWidth || !touchStartRef.current) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStartRef.current.x;
+    const dy = t.clientY - touchStartRef.current.y;
+    if (!drawerOpen && touchStartRef.current.x <= 32 && dx > 52 && Math.abs(dy) < 48) {
+      setDrawerOpen(true);
+    } else if (drawerOpen && dx < -52 && Math.abs(dy) < 48) {
+      setDrawerOpen(false);
+    }
+    touchStartRef.current = null;
+  }, [drawerWidth, drawerOpen]);
   const [folderSettingsId, setFolderSettingsId] = useState<string | null>(null);
   // A view shown in place of the page (the page stays open underneath): Tasks
   // (sidebar TODO badge), All Pages, Trash, Archive.
@@ -1563,7 +1582,9 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app workspace${sidebarHidden ? " sidebar-hidden" : ""}${drawerWidth ? " sidebar-drawer-mode" : ""}`}>
+    <div className={`app workspace${sidebarHidden ? " sidebar-hidden" : ""}${drawerWidth ? " sidebar-drawer-mode" : ""}`}
+      onTouchStart={drawerWidth ? onTouchStart : undefined}
+      onTouchEnd={drawerWidth ? onTouchEnd : undefined}>
       <div className="sidebar-shell" data-testid="sidebar-shell">
       <Sidebar
         onToggleSidebar={toggleSidebar}
@@ -1889,11 +1910,12 @@ export default function App() {
       {/* ── End AI platform ── */}
       <MobileNav
         activeTab={mobileTab}
-        onPagesClick={() => setMobileTab("pages")}
-        onJournalClick={() => { setMobileTab("journal"); openJournal(); }}
-        onSearchClick={() => { setMobileTab("search"); setOpenPanel("search"); }}
-        onGraphClick={() => { setMobileTab("graph"); setCanvasMode(prev => prev === "graph" ? null : "graph"); }}
-        onMenuClick={() => setMobileTab("menu")}
+        drawerOpen={drawerOpen}
+        onTodayClick={() => { setDrawerOpen(false); setCanvasMode(null); setMobileTab("today"); openJournal(); }}
+        onTasksClick={() => { setDrawerOpen(false); setCanvasMode(null); setMainView("tasks"); setMobileTab("tasks"); }}
+        onNewPageClick={() => { setDrawerOpen(false); askNewPage().then(title => { if (title) createPage(title); }); }}
+        onSearchClick={() => { setDrawerOpen(false); setMobileTab("search"); setOpenPanel("search"); }}
+        onMenuClick={() => { setDrawerOpen(v => !v); setMobileTab("menu"); }}
       />
     </div>
   );
